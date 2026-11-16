@@ -1,0 +1,87 @@
+<!doctype html><meta charset="utf-8"><title>CENM offline test fixture</title>
+<input id="ctl00_ContentPlaceHolder1_so_cc" readonly>
+<input id="ctl00_ContentPlaceHolder1_GR_lke_slide_an" value="1" onchange="renderList()">
+<span id="ctl00_ContentPlaceHolder1_GR_lke_slide_trang">2</span>
+<table id="ctl00_ContentPlaceHolder1_GR_lke"></table>
+<span id="ctl00_ContentPlaceHolder1_NPa_cc" class="css_tab_ngang_de" paid="panel" onclick="this.className='css_tab_ngang_ac';document.getElementById('panel').style.display=''">Cong chung</span>
+<div id="panel" style="display:none">
+<table id="ctl00_ContentPlaceHolder1_GR_fi"></table>
+<td></td><div id="td_them_vban_30"><button onclick="document.getElementById('ctl00_ContentPlaceHolder1_fileImp').click();return false">Luu HS</button></div>
+<button id="ctl00_ContentPlaceHolder1_xoa_vban" onclick="if(confirm('Co xoa khong?')) deleteFile();return false">Xoa File</button>
+</div>
+<input type="file" id="ctl00_ContentPlaceHolder1_fileImp" style="display:none" onchange="saveFile(this)">
+<script>
+const dossiers = [
+ {id:'101',number:'HS1',cc:'007414',attachments:[{ten:'0014-009999-2023-VB',loai:'VB',id_file:'wrong-file',goc:'.pdf',trangthai:'X',bt:'1'}]},
+ {id:'102',number:'HS2',cc:'999998',attachments:[]},
+ {id:'103',number:'HS3',cc:'007415',attachments:[]}
+];
+window.stats = {uploads:0,deletes:0,pairs:[]};
+window.b_so_id=0; window.b_grfiId='ctl00_ContentPlaceHolder1_GR_fi'; window.b_choAct=0;
+let selectedId='', drafts=[], attachmentIndex=0;
+const keys=['ten','loai','id_file','goc','duongdan','trangthai','bt'];
+const active = () => dossiers.find(row => row.id===String(window.b_so_id));
+function renderList(){
+ const page=Number(document.getElementById('ctl00_ContentPlaceHolder1_GR_lke_slide_an').value);
+ const grid=document.getElementById('ctl00_ContentPlaceHolder1_GR_lke');grid.innerHTML='';
+ for(const record of dossiers.slice((page-1)*2,page*2)){
+  const row=grid.insertRow();row.setAttribute('hang','1');
+  for(const [key,value] of [['so_id',record.id],['so_hs',record.number]]){const cell=row.insertCell();cell.setAttribute('cot',key);cell.textContent=value;}
+  row.onclick=()=>{selectedId=record.id;clearTimeout(window.b_choAct);window.b_choAct=setTimeout(()=>pcchs_hs_P_CHUYEN_HANG(0),300);};
+ }
+}
+function pcchs_hs_P_CHUYEN_HANG(){
+ const record=dossiers.find(row=>row.id===selectedId);window.b_so_id=0;
+ setTimeout(()=>{
+  window.b_so_id=record.id;
+  document.getElementById('ctl00_ContentPlaceHolder1_so_cc').value=record.cc;
+  drafts=JSON.parse(JSON.stringify(record.attachments));
+  if(!drafts.some(row=>!row.ten))drafts.push({ten:'',loai:'HS'});
+  attachmentIndex=0;renderAttachments();
+  document.getElementById('panel').style.display='none';
+  document.getElementById('ctl00_ContentPlaceHolder1_NPa_cc').className='css_tab_ngang_de';
+ },50);
+}
+function renderAttachments(){
+ const grid=document.getElementById(window.b_grfiId);grid.innerHTML='';
+ drafts.forEach((data,index)=>{
+  const row=grid.insertRow();row.setAttribute('hang',String(index+1));
+  const handle=row.insertCell();handle.textContent='>';handle.onclick=()=>attachmentIndex=index;
+  for(const key of keys){
+   const cell=row.insertCell();cell.setAttribute('cot',key);
+   if(key==='ten'){
+    const input=document.createElement('input');input.value=data.ten||'';input.onchange=()=>data.ten=input.value;cell.append(input);
+   } else if(key==='loai'){
+    const select=document.createElement('select');select.innerHTML='<option value="HS">Ho so</option><option value="VB">Van ban</option>';
+    select.value=data.loai||'HS';select.onchange=()=>data.loai=select.value;cell.append(select);
+   } else cell.textContent=data[key]||'';
+  }
+ });
+}
+function GridX_Fas_layGtriA(grid,key){return drafts[attachmentIndex]?.[key.toLowerCase()]||'';}
+function GridX_datGtriA(grid,key,value){drafts[attachmentIndex][key.toLowerCase()]=value;}
+function GridX_ThemHang(){drafts.push({ten:'',loai:'HS'});renderAttachments();}
+function GridX_Fdt_layA(){return [keys,drafts.map(row=>keys.map(key=>row[key]||''))];}
+function Fb_LOI_KTRA(result){return result!=='OK';}
+function pcchs_hs_HS_FI_XOA_KQ(){renderAttachments();}
+function deleteFile(){
+ if(!confirm('Co dong y xoa file khong?'))return;
+ const record=active(),id=drafts[attachmentIndex].id_file;
+ setTimeout(()=>{
+  record.attachments=record.attachments.filter(row=>row.id_file!==id);
+  drafts=drafts.filter(row=>row.id_file!==id);attachmentIndex=0;
+  window.stats.deletes++;window.pcchs_hs_HS_FI_XOA_KQ('OK');
+ },100);
+}
+function UP_FILE_SAVE_KQ(){alert('Luu file thanh cong');pcchs_hs_P_CHUYEN_HANG(0);}
+function saveFile(input){
+ const pdf=input.files[0];const record=active();const data={...drafts[attachmentIndex]};
+ setTimeout(()=>{
+  data.id_file='uploaded-'+record.id;data.goc='.pdf';data.trangthai='X';
+  record.attachments=record.attachments.filter(row=>row.ten!==data.ten);record.attachments.push(data);
+  window.stats.uploads++;window.stats.pairs.push({cc:record.cc,file:pdf.name,name:data.ten,type:data.loai});
+  window.UP_FILE_SAVE_KQ('OK');input.value='';
+ },100);
+}
+renderList();
+</script>

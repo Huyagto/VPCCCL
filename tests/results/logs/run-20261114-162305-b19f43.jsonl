@@ -1,0 +1,20 @@
+{"Time":"2026-11-14T16:23:05.3781723+07:00","Data":{"Process":4444,"ScriptRoot":"D:\\Code\\tests\\results"},"Event":"RUN_STARTED","Context":{}}
+{"Time":"2026-11-14T16:23:05.4756767+07:00","Data":{"File":"C:\\0014-007399-2023-VB.pdf","CC":"7399"},"Event":"PDF_UNMATCHED","Context":{}}
+{"Time":"2026-11-14T16:23:05.5034263+07:00","Data":{"Attempt":1,"Number":"HS1","Error":"The remote server returned an error: (500)"},"Event":"READ_RETRY","Context":{}}
+{"Time":"2026-11-14T16:23:05.5211910+07:00","Data":{"CC":"7414","File":"C:\\0014-007414-2023-VB.pdf","RowId":"101"},"Event":"UPLOAD_SENT","Context":{}}
+{"Time":"2026-11-14T16:23:05.5211910+07:00","Data":{"Error":"The remote server returned an error: (500)"},"Event":"UPLOAD_SEND_ERROR","Context":{}}
+{"Time":"2026-11-14T16:23:05.5514374+07:00","Data":{"Kind":"upload"},"Event":"MUTATION_ACK","Context":{}}
+{"Time":"2026-11-14T16:23:05.5514374+07:00","Data":{"CC":"7414","File":"C:\\0014-007414-2023-VB.pdf","RowId":"101"},"Event":"UPLOAD_SENT","Context":{}}
+{"Time":"2026-11-14T16:23:05.5617524+07:00","Data":{"Error":"The remote server returned an error: (500)"},"Event":"UPLOAD_SEND_ERROR","Context":{}}
+{"Time":"2026-11-14T16:23:05.5657692+07:00","Data":{"Attempt":1,"Error":"The remote server returned an error: (500)","Kind":"upload"},"Event":"MUTATION_WAIT_CONNECTION","Context":{}}
+{"Time":"2026-11-14T16:23:05.5715366+07:00","Data":{"Attempt":2,"Error":"The remote server returned an error: (500)","Kind":"upload"},"Event":"MUTATION_WAIT_CONNECTION","Context":{}}
+{"Time":"2026-11-14T16:23:05.5982315+07:00","Data":{"Attempt":3,"Error":"The remote server returned an error: (500)","Kind":"upload"},"Event":"MUTATION_WAIT_CONNECTION","Context":{}}
+{"Time":"2026-11-14T16:23:05.5982315+07:00","Data":{"Kind":"upload"},"Event":"MUTATION_UNCONFIRMED","Context":{}}
+{"Time":"2026-11-14T16:23:05.6022672+07:00","Data":{"CC":"7414","File":"C:\\0014-007414-2023-VB.pdf","RowId":"101"},"Event":"UPLOAD_SENT","Context":{}}
+{"Time":"2026-11-14T16:23:05.6032631+07:00","Data":{"Error":"The remote server returned an error: (500)"},"Event":"UPLOAD_SEND_ERROR","Context":{}}
+{"Time":"2026-11-14T16:23:05.6052324+07:00","Data":{"Kind":"upload"},"Event":"MUTATION_REJECTED","Context":{}}
+{"Time":"2026-11-14T16:23:05.6251269+07:00","Data":{"Name":"0014-007399-2023-VB","CC":"7414","RowId":"101"},"Event":"DELETE_SENT","Context":{}}
+{"Time":"2026-11-14T16:23:05.6251269+07:00","Data":{"Error":"The remote server returned an error: (500)"},"Event":"DELETE_SEND_ERROR","Context":{}}
+{"Time":"2026-11-14T16:23:05.6346628+07:00","Data":{"Kind":"delete","Message":"Co xoa khong?"},"Event":"PAGE_NOTICE","Context":{}}
+{"Time":"2026-11-14T16:23:05.6346628+07:00","Data":{"Kind":"delete","Message":"Co xoa khong?"},"Event":"PAGE_NOTICE","Context":{}}
+{"Time":"2026-11-14T16:23:05.6346628+07:00","Data":{"Kind":"delete"},"Event":"MUTATION_ACK","Context":{}}

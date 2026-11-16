@@ -1,0 +1,307 @@
+﻿function ConvertTo-CenmDate([string]$Value) {
+    $parsed = [datetime]::MinValue
+    $valid = [datetime]::TryParseExact(
+        $Value.Trim(), 'dd/MM/yyyy', [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::None, [ref]$parsed)
+    if (-not $valid) { throw "Ngay '$Value' khong hop le. Nhap dd/MM/yyyy, vi du 01/11/2026." }
+    return $parsed
+}
+
+function Switch-CenmDossierWindow {
+    param([Parameter(Mandatory)][string]$SessionId, [int]$WaitSeconds = 60)
+    $deadline = (Get-Date).AddSeconds($WaitSeconds)
+    $seenUrls = @()
+    do {
+        $handles = @(Invoke-WebDriver GET "/session/$SessionId/window/handles")
+        foreach ($handle in $handles) {
+            try {
+                $null = Invoke-WebDriver POST "/session/$SessionId/window" @{ handle = $handle }
+                $null = Invoke-WebDriver POST "/session/$SessionId/frame" @{ id = $null }
+                $url = Invoke-WebDriver GET "/session/$SessionId/url"
+                $seenUrls += $url
+                if ($url -match '^https://hcm\.cenm\.vn/App_form/pcchs/pcchs_hs\.aspx(?:[?#]|$)') {
+                    Write-Host "Da chuyen sang cua so Ho so cong chung: $url"
+                    return
+                }
+            } catch {
+                if ($_.ErrorDetails.Message -match 'no such window') { continue }
+                throw
+            }
+        }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    throw "Khong tim thay cua so pcchs_hs.aspx. Cac URL da thay: $(($seenUrls | Select-Object -Unique) -join ', ')"
+}
+
+function Get-CenmBox {
+    param(
+        [Parameter(Mandatory)][string]$SoThung,
+        [string]$RootPath = 'Y:\File scan cũ\NĂM 2023'
+    )
+    $SoThung = $SoThung.Trim()
+    if ($SoThung -notmatch '^\d+$') { throw 'Chi nhap so thung, vi du 137.' }
+    if (-not (Test-Path -LiteralPath $RootPath -PathType Container)) { throw "Khong truy cap duoc $RootPath" }
+    $number = $SoThung.TrimStart('0')
+    if (-not $number) { $number = '0' }
+    $pattern = '^THUNG\s+0*' + [regex]::Escape($number) + '(?=\s|[-_(]|$)'
+    $folders = @(Get-ChildItem -LiteralPath $RootPath -Directory | Where-Object {
+        ($_.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', '') -match $pattern
+    })
+    if ($folders.Count -eq 0) { throw "Khong tim thay THUNG $SoThung trong $RootPath" }
+    if ($folders.Count -gt 1) { throw "Co nhieu thu muc cung so thung: $(($folders.Name) -join '; ')" }
+    $dates = [regex]::Matches($folders[0].Name, '(?<!\d)(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)')
+    if ($dates.Count -lt 1 -or $dates.Count -gt 2) { throw "Khong xac dinh duoc khoang ngay tu ten: $($folders[0].Name)" }
+    $parsedDates = @($dates | ForEach-Object {
+        [datetime]::new([int]$_.Groups[3].Value, [int]$_.Groups[2].Value, [int]$_.Groups[1].Value)
+    })
+    $start = $parsedDates[0]
+    $end = $parsedDates[$parsedDates.Count - 1]
+    if ($start -gt $end) { throw 'Khoang ngay trong ten thu muc bi dao nguoc.' }
+    return [pscustomobject]@{
+        Path = $folders[0].FullName
+        Name = $folders[0].Name
+        NgayBatDau = $start.ToString('dd/MM/yyyy')
+        NgayKetThuc = $end.ToString('dd/MM/yyyy')
+    }
+}
+
+function Open-CenmScanFolder {
+    param([string]$Path = 'Y:\File scan cũ\NĂM 2023')
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
+        throw "Khong tim thay thu muc hoac o dia chua ket noi: $Path"
+    }
+    Start-Process -FilePath 'explorer.exe' -ArgumentList ('"{0}"' -f $Path)
+    Write-Host "Da yeu cau mo thu muc: $Path"
+}
+
+function Wait-CenmPageIdle {
+    param([Parameter(Mandatory)][string]$SessionId, [int]$WaitSeconds = 60)
+    $script = @'
+function idle(win) {
+    try {
+        if (win.document.readyState !== 'complete') return false;
+        const activity = win.__cenmActivity;
+        if (activity && (activity.pending > 0 || Date.now() - activity.last < 1500)) return false;
+        if (win.Sys && win.Sys.WebForms && win.Sys.WebForms.PageRequestManager &&
+            win.Sys.WebForms.PageRequestManager.getInstance().get_isInAsyncPostBack()) return false;
+        for (let i = 0; i < win.frames.length; i++) if (!idle(win.frames[i])) return false;
+    } catch (_) { /* Ignore inaccessible frames. */ }
+    return true;
+}
+return idle(window);
+'@
+    $deadline = (Get-Date).AddSeconds($WaitSeconds)
+    do {
+        $idle = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{ script = $script; args = @() }
+        if ($idle) { return }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    throw 'Trang chua xu ly xong viec tai du lieu sau khi doi ngay.'
+}
+
+function Set-CenmAllUsers {
+    param([Parameter(Mandatory)][string]$SessionId, [int]$WaitSeconds = 60)
+    $script = @'
+function find(win) {
+    try {
+        const el = win.document.getElementById('ctl00_ContentPlaceHolder1_klk');
+        if (el && el.getClientRects().length && win.getComputedStyle(el).visibility !== 'hidden') return el;
+        for (let i = 0; i < win.frames.length; i++) {
+            const nested = find(win.frames[i]);
+            if (nested) return nested;
+        }
+    } catch (_) { /* Ignore inaccessible frames. */ }
+    return null;
+}
+const el = find(window);
+if (!el) return {found: false};
+const normalize = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s/g, '').toLowerCase();
+const label = () => normalize(el.textContent || '');
+let clicked = false;
+if (label() === 'nguoisd' && arguments[0]) {
+    el.scrollIntoView({block: 'center'});
+    el.click();
+    clicked = true;
+}
+return {found: true, all: label() === 'tatca', label: el.textContent, clicked};
+'@
+    Wait-CenmPageIdle -SessionId $SessionId -WaitSeconds $WaitSeconds
+    $deadline = (Get-Date).AddSeconds($WaitSeconds)
+    $submitted = $false
+    do {
+        $state = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
+            script = $script; args = @((-not $submitted))
+        }
+        if ($state.clicked) { $submitted = $true }
+        if ($state.all) {
+            Wait-CenmPageIdle -SessionId $SessionId -WaitSeconds $WaitSeconds
+            $confirmed = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
+                script = $script; args = @($false)
+            }
+            if ($confirmed.all) {
+                Write-Host 'Da xac nhan che do Tat ca: ctl00_ContentPlaceHolder1_klk.'
+                return
+            }
+        }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    throw "Khong chuyen duoc ctl00_ContentPlaceHolder1_klk sang Tat ca. Nhan hien tai: $($state.label)"
+}
+
+function Click-CenmNotarizationTab {
+    param([Parameter(Mandatory)][string]$SessionId, [int]$WaitSeconds = 30)
+    $script = @'
+function find(win) {
+    try {
+        const el = win.document.getElementById('ctl00_ContentPlaceHolder1_NPa_cc');
+        if (el && el.getClientRects().length && !el.disabled &&
+            win.getComputedStyle(el).visibility !== 'hidden') return el;
+        for (let i = 0; i < win.frames.length; i++) {
+            const nested = find(win.frames[i]);
+            if (nested) return nested;
+        }
+    } catch (_) { /* Ignore frames from another origin. */ }
+    return null;
+}
+const tab = find(window);
+if (!tab) return {active: false, clicked: false};
+const panel = tab.ownerDocument.getElementById(tab.getAttribute('paid'));
+function active() {
+    return /(?:^|\s)css_tab_ngang_ac(?:\s|$)/.test(tab.className) &&
+        !!panel && panel.getClientRects().length > 0;
+}
+let clicked = false;
+if (arguments[0] && !active()) {
+    tab.scrollIntoView({block: 'center'});
+    tab.click();
+    clicked = true;
+}
+return {active: active(), clicked};
+'@
+    Wait-CenmPageIdle -SessionId $SessionId
+    $deadline = (Get-Date).AddSeconds($WaitSeconds)
+    $stableSince = $null
+    $attempts = 0
+    do {
+        $state = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
+            script = $script; args = @(($attempts -lt 3))
+        }
+        if ($state.clicked) { $attempts++; $stableSince = $null }
+        if ($state.active) {
+            if ($null -eq $stableSince) { $stableSince = Get-Date }
+            if (((Get-Date) - $stableSince).TotalSeconds -ge 2) {
+                Write-Host 'Da xac nhan tab Cong chung giu on dinh.'
+                return
+            }
+        } else {
+            $stableSince = $null
+            Wait-CenmPageIdle -SessionId $SessionId
+        }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    throw 'Khong giu duoc tab Cong chung sau khi tai du lieu; da dung thu lai.'
+}
+
+function Set-CenmDateRange {
+    param(
+        [Parameter(Mandatory)][string]$SessionId,
+        [Parameter(Mandatory)][string]$NgayBatDau,
+        [Parameter(Mandatory)][string]$NgayKetThuc,
+        [string]$ScanFolder = 'Y:\File scan cũ\NĂM 2023',
+        [int]$WaitSeconds = 60
+    )
+    $startDate = ConvertTo-CenmDate $NgayBatDau
+    $endDate = ConvertTo-CenmDate $NgayKetThuc
+    if ($startDate -gt $endDate) { throw 'Ngay bat dau phai nho hon hoac bang ngay ket thuc.' }
+    $values = @($startDate.ToString('dd/MM/yyyy'), $endDate.ToString('dd/MM/yyyy'))
+    Switch-CenmDossierWindow -SessionId $SessionId -WaitSeconds $WaitSeconds
+    Open-CenmScanFolder -Path $ScanFolder
+    Write-Host 'Dang cho hai input NGAYD/NGAYC trong trang ho so...'
+
+    # Search the page and same-origin frames; set both values before change handlers run.
+    $script = @'
+const values = arguments[0], apply = arguments[1];
+const ids = ['ctl00_ContentPlaceHolder1_NGAYD', 'ctl00_ContentPlaceHolder1_NGAYC'];
+function find(win, id) {
+    try {
+        const el = win.document.getElementById(id);
+        if (el && el.getClientRects().length && !el.disabled) return el;
+        for (let i = 0; i < win.frames.length; i++) {
+            const nested = find(win.frames[i], id);
+            if (nested) return nested;
+        }
+    } catch (_) { /* Ignore frames from another origin. */ }
+    return null;
+}
+const inputs = ids.map(id => find(window, id));
+if (inputs.some(el => !el)) return {ready: false};
+if (apply) {
+    // Track requests started by the date handlers before dispatching events.
+    for (const win of new Set(inputs.map(el => el.ownerDocument.defaultView))) {
+        if (!win.__cenmActivity) {
+            const state = win.__cenmActivity = {pending: 0, last: Date.now()};
+            const originalSend = win.XMLHttpRequest.prototype.send;
+            win.XMLHttpRequest.prototype.send = function(...args) {
+                state.pending++;
+                state.last = Date.now();
+                let finished = false;
+                const finish = () => {
+                    if (finished) return;
+                    finished = true;
+                    state.pending--;
+                    state.last = Date.now();
+                };
+                this.addEventListener('loadend', finish, {once: true});
+                try { return originalSend.apply(this, args); }
+                catch (error) { finish(); throw error; }
+            };
+        }
+        win.__cenmActivity.last = Date.now();
+    }
+    inputs.forEach((el, i) => {
+        const setter = Object.getOwnPropertyDescriptor(el.ownerDocument.defaultView.HTMLInputElement.prototype, 'value').set;
+        setter.call(el, values[i]);
+    });
+    inputs.forEach(el => {
+        const EventType = el.ownerDocument.defaultView.Event;
+        el.dispatchEvent(new EventType('input', {bubbles: true}));
+        el.dispatchEvent(new EventType('change', {bubbles: true}));
+    });
+    // NGAYC filters records on blur, which can reset the selected tab.
+    const end = inputs[1];
+    const EventType = end.ownerDocument.defaultView.Event;
+    end.dispatchEvent(new EventType('blur'));
+}
+return {ready: true, values: inputs.map(el => el.value)};
+'@
+    $deadline = (Get-Date).AddSeconds($WaitSeconds)
+    do {
+        $state = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
+            script = $script; args = @($values, $false)
+        }
+        if ($state.ready) { break }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    if (-not $state.ready) { throw 'Khong tim thay hai o NGAYD/NGAYC sau khi mo Ho so cong chung.' }
+
+    $null = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
+        script = $script; args = @($values, $true)
+    }
+    # Finish the date filter and its callbacks before selecting the next tab.
+    Wait-CenmPageIdle -SessionId $SessionId -WaitSeconds $WaitSeconds
+    $deadline = (Get-Date).AddSeconds($WaitSeconds)
+    do {
+        $state = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
+            script = $script; args = @($values, $false)
+        }
+        if ($state.ready) {
+            if ($state.values[0] -eq $values[0] -and $state.values[1] -eq $values[1]) {
+                Write-Host "Da dien Tu ngay $($values[0]) - Den ngay $($values[1])."
+                return
+            }
+            throw "Trang da thay doi gia tri ngay: $($state.values -join ' - ')."
+        }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    throw 'Khong doc lai duoc hai o ngay de xac nhan.'
+}

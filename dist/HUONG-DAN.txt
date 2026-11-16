@@ -1,0 +1,28 @@
+CENM Scan 1.0 - Windows 64-bit
+
+1. Nhan dup CENMScan.exe. Khong can Python/pip, khong can chay lenh.
+2. Nhap so thung (vi du 137), bam Bat dau.
+3. Tu dang nhap trong cua so Chrome ma chuong trinh mo.
+4. Chuong trinh doc ngay tu ten thung, ghep PDF theo So CC, xoa dinh kem sai So CC,
+   dien ten khong co .pdf, chon loai Van ban (VB), luu file va kiem tra lai cac trang.
+5. Khi tat ca PDF da xu ly va kiem tra dat, hop nhap thung tiep theo hien ra.
+   Bam Huy de ket thuc.
+
+Can Google Chrome va truy cap duoc o Y: tren tai khoan Windows hien tai.
+Thu muc mac dinh: Y:\File scan cu\NAM 2023 (ten that co dau tieng Viet).
+Khong chay voi quyen Administrator neu o Y: duoc ket noi o tai khoan thuong.
+
+Log va bao cao:
+  %LOCALAPPDATA%\CENMScan\logs
+  run-*.jsonl: tung buoc, loi WebDriver, gui yeu cau, xac nhan, phuc hoi.
+  cenm-upload-*.csv: file da duoc trang xac nhan luu.
+  cenm-check-*.csv: PASS / FAIL / SKIP / BLOCKED / MISSING_RECORD.
+  launcher-*.txt: stdout/stderr cua lan chay.
+
+Mat ket noi khi doc: thu lai, neu khong duoc se hien Thu lai / Huy.
+Mat ket noi khi xoa/upload: chi cho xac nhan yeu cau cu, khong tu gui lai.
+Neu ket qua van chua xac dinh, kiem tra ho so va log truoc khi khoi dong lai.
+Con PDF chua khop ho so hoac kiem tra loi: chuong trinh dung, khong chuyen thung.
+
+Da kiem tra hoi quy va toan luong tren Chrome voi trang gia lap cuc bo.
+Chua xac minh toan bo mot thung that bang ban EXE nay.

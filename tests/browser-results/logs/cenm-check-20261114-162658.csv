@@ -1,0 +1,4 @@
+﻿"RowId","Number","SoCC","File","Status","Detail"
+"101","HS1","007414","D:\Code\tests\browser-results\pdf\0014-007414-2023-VB.pdf","PASS","So CC, ten van ban, loai VB va file da luu khop."
+"102","HS2","999998","","SKIP","Khong co PDF duoc tai cho dong nay trong luot 1."
+"103","HS3","007415","D:\Code\tests\browser-results\pdf\0014-007415-2023-VB.pdf","PASS","So CC, ten van ban, loai VB va file da luu khop."
