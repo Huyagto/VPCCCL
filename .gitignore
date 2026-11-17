@@ -1,0 +1,10 @@
+# Local archived releases and generated run logs.
+/release/archive/
+/logs/
+/tests/browser-results/logs/
+/tests/results/logs/
+
+# Local credentials and work queues must stay on the user's machine.
+credentials.xml
+login.xml
+/queue-*/

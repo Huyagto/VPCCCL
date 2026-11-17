@@ -1,4 +1,4 @@
-function Initialize-CenmRuntime {
+﻿function Initialize-CenmRuntime {
     param([string]$Root = $PSScriptRoot)
     if ($script:CenmLogPath) { return }
     if ($env:CENM_RUN_LOG -and (Test-Path -LiteralPath $env:CENM_RUN_LOG)) {
@@ -40,10 +40,11 @@ function Invoke-CenmReadWithRecovery {
     while ($true) {
         try { return (& $Operation) }
         catch {
+            if ($script:CenmUploadInProgress -and (Test-CenmMissingConnection -Record $_)) { throw }
             if (-not (Test-CenmVerificationConnectionError -Record $_)) { throw }
             $attempt++
             Write-CenmLog 'READ_RETRY' @{ Attempt = $attempt; Number = $Number; Error = (Get-CenmErrorText $_) }
-            try { Resolve-CenmVerificationConnection -SessionId $SessionId } catch { $attempt = 3 }
+            try { Resolve-CenmVerificationConnection -SessionId $SessionId -Record $_ } catch { $attempt = 3 }
             if ($attempt -ge 3) {
                 if (-not (Show-CenmConnectionRetry -Number $Number)) { throw 'Da dung theo yeu cau trong khi khoi phuc ket noi.' }
                 $attempt = 0
@@ -68,12 +69,16 @@ function Wait-CenmMutationResult {
                 if (-not $allowed) { throw "Trang bao loi: $alert" }
                 Write-CenmLog 'PAGE_NOTICE' @{ Kind = $Kind; Message = $alert }
                 $null = Invoke-WebDriver POST "/session/$SessionId/alert/accept" @{}
+                if ($plain -match 'chua khai bao ket noi') { throw 'CENM_RELOGIN_REQUIRED: chua khai bao ket noi' }
             } catch {
+                if (Test-CenmMissingConnection -Record $_) { throw }
                 if ($_.ErrorDetails.Message -notmatch 'no such alert') { throw }
             }
             $status = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
                 script = @'
 const kind = arguments[0];
+const connectionNotice = [...document.querySelectorAll('.swal2-popup,.swal-modal,[role="alert"]')].find(el => el.getClientRects().length && /chua khai bao ket noi/i.test((el.textContent || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'')));
+if (connectionNotice) return {connectionLost: true};
 const state = kind === 'upload' ? window.__cenmUpload : window.__cenmDeleteResult;
 if (state && state.done && state.ok) {
     const popup = document.querySelector('.swal2-popup');
@@ -84,6 +89,7 @@ return state || {done: false, ok: false};
 '@
                 args = @($Kind)
             }
+            if ($status.connectionLost) { throw 'CENM_RELOGIN_REQUIRED: chua khai bao ket noi' }
             if ($status.done) {
                 if (-not $status.ok) {
                     Write-CenmLog 'MUTATION_REJECTED' @{ Kind = $Kind }
@@ -94,6 +100,7 @@ return state || {done: false, ok: false};
             }
             $attempt = 0
         } catch {
+            if (Test-CenmMissingConnection -Record $_) { throw }
             if ($_.ErrorDetails.Message -match 'unexpected alert open') {
                 # Accepting one confirmation can immediately open the next one.
                 Write-CenmLog 'MUTATION_NEXT_NOTICE' @{ Kind = $Kind; Error = (Get-CenmErrorText $_) }

@@ -207,6 +207,7 @@ return input;
         $null = Invoke-WebDriver POST "/session/$SessionId/element/$inputId/value" @{ text = $FilePath }
     } catch {
         Write-CenmLog 'UPLOAD_SEND_ERROR' @{ Error = (Get-CenmErrorText $_) }
+        if (Test-CenmMissingConnection -Record $_) { throw }
         if (-not (Test-CenmVerificationConnectionError -Record $_)) { throw }
     }
     Wait-CenmMutationResult -SessionId $SessionId -Kind upload -Number $ExpectedSoCC -WaitSeconds $WaitSeconds
@@ -352,6 +353,7 @@ return {localOnly: false, button};
                 $null = Invoke-WebDriver POST "/session/$SessionId/element/$buttonId/click" @{}
             } catch {
                 Write-CenmLog 'DELETE_SEND_ERROR' @{ Error = (Get-CenmErrorText $_) }
+                if (Test-CenmMissingConnection -Record $_) { throw }
                 if ($_.ErrorDetails.Message -notmatch 'unexpected alert open' -and -not (Test-CenmVerificationConnectionError -Record $_)) { throw }
             }
             Wait-CenmMutationResult -SessionId $SessionId -Kind delete -Number $ExpectedSoCC -WaitSeconds 60
@@ -373,6 +375,7 @@ return {localOnly: false, button};
 
 function Test-CenmVerificationConnectionError {
     param($Record)
+    if (Test-CenmMissingConnection -Record $Record) { return $true }
     $raw = [string]$Record.ErrorDetails.Message
     try {
         $value = ($raw | ConvertFrom-Json).value
@@ -388,15 +391,85 @@ function Test-CenmVerificationConnectionError {
 }
 
 function Resolve-CenmVerificationConnection {
-    param([string]$SessionId)
+    param([string]$SessionId, $Record)
+    $relogin = $Record -and (Test-CenmMissingConnection -Record $Record)
     try {
         $alert = Invoke-WebDriver GET "/session/$SessionId/alert/text"
         $plain = ($alert.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', '').ToLowerInvariant()
         if ($plain -notmatch 'chua khai bao ket noi') { throw "Trang dang co thong bao can kiem tra: $alert" }
+        $relogin = $true
         $null = Invoke-WebDriver POST "/session/$SessionId/alert/accept" @{}
     } catch {
         if ($_.ErrorDetails.Message -notmatch 'no such alert') { throw }
     }
+    if ($relogin) { Restart-CenmConnection -SessionId $SessionId }
+}
+
+function Test-CenmMissingConnection {
+    param($Record)
+    $text = ([string]$Record.Exception.Message) + ' ' + ([string]$Record.ErrorDetails.Message)
+    try { $text += ' ' + (($Record.ErrorDetails.Message | ConvertFrom-Json).value.data.text) } catch { }
+    $plain = $text.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', ''
+    return ($plain -match '(?i)chua khai bao ket noi|CENM_RELOGIN_REQUIRED')
+}
+
+function Restart-CenmConnection {
+    param([string]$SessionId)
+    Write-CenmLog 'RELOGIN_STARTED'
+    Set-CenmClientStatus 'Mất kết nối CENM. Đang đóng tab và đăng nhập lại...' $script:CenmActiveBoxIndex
+    # Open a replacement first so closing the last tab cannot end the driver session.
+    $oldHandle = Invoke-WebDriver GET "/session/$SessionId/window"
+    $replacement = Invoke-WebDriver POST "/session/$SessionId/window/new" @{ type = 'tab' }
+    $null = Invoke-WebDriver POST "/session/$SessionId/window" @{ handle = $oldHandle }
+    $null = Invoke-WebDriver DELETE "/session/$SessionId/window"
+    $null = Invoke-WebDriver POST "/session/$SessionId/window" @{ handle = $replacement.handle }
+    Open-CenmAuthenticatedPage -SessionId $SessionId
+    if ($script:CenmResumeBox) {
+        $box = $script:CenmResumeBox
+        Set-CenmDateRange -SessionId $SessionId -NgayBatDau $box.NgayBatDau -NgayKetThuc $box.NgayKetThuc -ScanFolder $box.Path
+        Set-CenmAllUsers -SessionId $SessionId
+        Click-CenmNotarizationTab -SessionId $SessionId
+    }
+    if ($script:CenmResumeRow) {
+        $row = $script:CenmResumeRow
+        $null = Set-CenmListPage -SessionId $SessionId -Page $row.Page
+        Select-CenmDossierRow -SessionId $SessionId -RowId $row.Id -ForceReload
+        Click-CenmNotarizationTab -SessionId $SessionId
+    }
+    Write-CenmLog 'RELOGIN_COMPLETED'
+    Set-CenmClientStatus 'Đã đăng nhập lại. Đang tiếp tục thùng hiện tại...' $script:CenmActiveBoxIndex
+}
+
+function Invoke-CenmResumableUpload {
+    param([string]$SessionId, $Row, $File, [string]$ExpectedSoCC)
+    $reconnected = $false
+    $previousUploadState = $script:CenmUploadInProgress
+    $script:CenmUploadInProgress = $true
+    try {
+    for ($attempt = 0; $attempt -lt 4; $attempt++) {
+        try {
+            $selectedCC = Get-CenmSelectedCC -SessionId $SessionId -RowId $Row.Id
+            if ((Get-CenmCCKey $selectedCC) -ne $ExpectedSoCC) { throw 'So CC thay doi; khong gui file.' }
+            Click-CenmNotarizationTab -SessionId $SessionId
+            if ($reconnected) {
+                # Reloaded server data, never the lost callback, decides whether to resend.
+                $check = Get-CenmAttachmentVerification -SessionId $SessionId -RowId $Row.Id -FilePath $File.FullName
+                if ($check.ok -and @($check.wrongNames).Count -eq 0) {
+                    Write-CenmLog 'UPLOAD_RECOVERED' @{ RowId = $Row.Id; File = $File.FullName }
+                    return
+                }
+            }
+            Remove-CenmIncorrectAttachments -SessionId $SessionId -RowId $Row.Id -FilePath $File.FullName -ExpectedSoCC $ExpectedSoCC
+            Set-CenmAttachmentName -SessionId $SessionId -RowId $Row.Id -FilePath $File.FullName
+            Send-CenmDossierFile -SessionId $SessionId -RowId $Row.Id -FilePath $File.FullName -ExpectedSoCC $ExpectedSoCC
+            return
+        } catch {
+            if (-not (Test-CenmMissingConnection -Record $_) -or $attempt -ge 3) { throw }
+            Resolve-CenmVerificationConnection -SessionId $SessionId -Record $_
+            $reconnected = $true
+        }
+    }
+    } finally { $script:CenmUploadInProgress = $previousUploadState }
 }
 
 function Test-CenmUploadedFiles {
@@ -406,6 +479,7 @@ function Test-CenmUploadedFiles {
     $failures = 0
     $passed = 0
     foreach ($row in $Plan) {
+        $script:CenmResumeRow = $row
         $script:CenmContext = @{ Stage = 'VERIFY_ROW'; RowId = $row.Id; Number = $row.Number }
         $status = 'SKIP'
         $detail = 'Khong co PDF duoc tai cho dong nay trong luot 1.'
@@ -441,7 +515,7 @@ function Test-CenmUploadedFiles {
                 $forceReload = $true
                 $retry = $true
                 Write-Host "Tam dung kiem tra ho so $($row.Number): loi ket noi, khong danh dau ho so sai."
-                try { Resolve-CenmVerificationConnection -SessionId $SessionId }
+                try { Resolve-CenmVerificationConnection -SessionId $SessionId -Record $_ }
                 catch { $attempt = 3 }
                 if ($attempt -ge 3) {
                     $continue = Show-CenmConnectionRetry -Number $row.Number
@@ -475,8 +549,9 @@ function Test-CenmUploadedFiles {
 }
 
 function Invoke-CenmSequentialFiles {
-    param([Parameter(Mandatory)][string]$SessionId, [Parameter(Mandatory)][string]$Folder)
+    param([Parameter(Mandatory)][string]$SessionId, [Parameter(Mandatory)][string]$Folder, [scriptblock]$OnProgress)
     $files = @(Get-CenmScanFiles -Folder $Folder)
+    if ($OnProgress) { & $OnProgress 0 $files.Count 'Đang tìm hồ sơ' }
     $fileIndex = Get-CenmFileIndex -Files $files
     $plan = [Collections.Generic.List[object]]::new()
     $seen = [Collections.Generic.HashSet[string]]::new()
@@ -498,6 +573,7 @@ function Invoke-CenmSequentialFiles {
     $expectedByRow = @{}
     for ($index = 0; $index -lt $plan.Count; $index++) {
         $row = $plan[$index]
+        $script:CenmResumeRow = $row
         $script:CenmContext = @{ Stage = 'PROCESS_ROW'; RowId = $row.Id; Number = $row.Number; Folder = $Folder }
         $soCC = Invoke-CenmReadWithRecovery -SessionId $SessionId -Number $row.Number -Operation {
         if ($currentPage -ne $row.Page) {
@@ -522,15 +598,9 @@ function Invoke-CenmSequentialFiles {
         $script:CenmContext.File = $file.FullName
         Write-CenmLog 'ROW_MATCHED' @{ CC = $soCC; File = $file.FullName }
         Write-Host "[$($index + 1)/$($plan.Count)] So CC $soCC <- $($file.Name)"
-        Invoke-CenmReadWithRecovery -SessionId $SessionId -Number $soCC -Operation {
-            Click-CenmNotarizationTab -SessionId $SessionId
-        }
-        Remove-CenmIncorrectAttachments -SessionId $SessionId -RowId $row.Id -FilePath $file.FullName -ExpectedSoCC $key
-        Invoke-CenmReadWithRecovery -SessionId $SessionId -Number $soCC -Operation {
-            Set-CenmAttachmentName -SessionId $SessionId -RowId $row.Id -FilePath $file.FullName
-        }
-        Send-CenmDossierFile -SessionId $SessionId -RowId $row.Id -FilePath $file.FullName -ExpectedSoCC $key
+        Invoke-CenmResumableUpload -SessionId $SessionId -Row $row -File $file -ExpectedSoCC $key
         $null = $uploaded.Add($key)
+        if ($OnProgress) { & $OnProgress $uploaded.Count $files.Count 'Đang upload' }
         $expectedByRow[$row.Id] = @{ Key = $key; File = $file.FullName }
         [pscustomobject]@{
             Time = (Get-Date -Format 's'); RowId = $row.Id; Number = $row.Number; SoCC = $soCC; File = $file.FullName; Status = 'OK'
@@ -543,6 +613,7 @@ function Invoke-CenmSequentialFiles {
     if ($uploaded.Count -gt 0) { Write-Host "Nhat ky: $log" }
     $report = Join-Path $script:CenmReportDirectory ('cenm-check-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.csv')
     $missingCount = Confirm-CenmBoxComplete -FileIndex $fileIndex -Uploaded $uploaded -ReportPath $report -ReportOnly
+    if ($OnProgress) { & $OnProgress $uploaded.Count $files.Count 'Đang kiểm tra' }
     Test-CenmUploadedFiles -SessionId $SessionId -Plan $plan.ToArray() -ExpectedByRow $expectedByRow -ReportPath $report
     if ($missingCount -gt 0) { throw "Con $missingCount PDF chua xu ly. Khong chuyen thung. Xem bao cao: $report" }
     Write-CenmLog 'BOX_COMPLETE' @{ Files = $uploaded.Count; Report = $report }

@@ -58,6 +58,7 @@ function Get-CenmBox {
     $end = $parsedDates[$parsedDates.Count - 1]
     if ($start -gt $end) { throw 'Khoang ngay trong ten thu muc bi dao nguoc.' }
     return [pscustomobject]@{
+        SoThung = $SoThung
         Path = $folders[0].FullName
         Name = $folders[0].Name
         NgayBatDau = $start.ToString('dd/MM/yyyy')
@@ -215,7 +216,7 @@ function Set-CenmDateRange {
     if ($startDate -gt $endDate) { throw 'Ngay bat dau phai nho hon hoac bang ngay ket thuc.' }
     $values = @($startDate.ToString('dd/MM/yyyy'), $endDate.ToString('dd/MM/yyyy'))
     Switch-CenmDossierWindow -SessionId $SessionId -WaitSeconds $WaitSeconds
-    Open-CenmScanFolder -Path $ScanFolder
+    # Folder access is automatic; do not open Explorer over the client.
     Write-Host 'Dang cho hai input NGAYD/NGAYC trong trang ho so...'
 
     # Search the page and same-origin frames; set both values before change handlers run.
