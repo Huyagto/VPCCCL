@@ -297,6 +297,8 @@ return {ready: true, values: inputs.map(el => el.value)};
         }
         if ($state.ready) {
             if ($state.values[0] -eq $values[0] -and $state.values[1] -eq $values[1]) {
+                $script:CenmResumeDateFrom=$values[0]
+                $script:CenmResumeDateTo=$values[1]
                 Write-Host "Da dien Tu ngay $($values[0]) - Den ngay $($values[1])."
                 return
             }

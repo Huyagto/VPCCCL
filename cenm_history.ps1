@@ -41,7 +41,7 @@ function Start-CenmBoxHistory {
 
 function Update-CenmBoxHistory {
     param([Parameter(Mandatory)]$Entry, [int]$Uploaded, [int]$Total,
-        [ValidateSet('running','completed','failed')][string]$State = 'running', [string]$ErrorMessage = '')
+        [ValidateSet('running','completed','failed','cancelled')][string]$State = 'running', [string]$ErrorMessage = '')
     if ($PSBoundParameters.ContainsKey('Uploaded')) { $Entry.Record.Uploaded = $Uploaded }
     if ($PSBoundParameters.ContainsKey('Total')) { $Entry.Record.Total = $Total }
     $Entry.Record.State = $State
@@ -71,8 +71,28 @@ function Get-CenmBoxHistory {
     }
 }
 
+function Get-CenmFilteredHistory {
+    param([object[]]$Records,[string]$Query='',[string]$State='all',$DateFrom=$null,$DateTo=$null)
+    if($null -ne $DateFrom -and $null -ne $DateTo -and ([datetime]$DateFrom).Date -gt ([datetime]$DateTo).Date){throw 'Ngày bắt đầu không được lớn hơn ngày kết thúc.'}
+    $queryText=($Query.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}','' -replace '[đĐ]','d').ToLowerInvariant()
+    $words=@($queryText -split '\s+'|Where-Object{$_})
+    foreach($item in $Records){
+        if($State -ne 'all' -and $item.State -ne $State){continue}
+        $text=([string]($item.BoxNumber+' '+$item.Name+' '+$item.Folder)).Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}','' -replace '[đĐ]','d'
+        $text=$text.ToLowerInvariant();$matchesQuery=$true
+        foreach($word in $words){if($text.IndexOf($word,[StringComparison]::Ordinal) -lt 0){$matchesQuery=$false;break}}
+        if(-not $matchesQuery){continue}
+        if($null -ne $DateFrom -or $null -ne $DateTo){
+            $day=[DateTimeOffset]::Parse($item.Started,[Globalization.CultureInfo]::InvariantCulture).LocalDateTime.Date
+            if($null -ne $DateFrom -and $day -lt ([datetime]$DateFrom).Date){continue}
+            if($null -ne $DateTo -and $day -gt ([datetime]$DateTo).Date){continue}
+        }
+        Write-Output $item
+    }
+}
+
 function Show-CenmHistoryDialog {
-    param($Owner)
+    param($Owner,[scriptblock]$OnReady)
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $historyForm = New-Object Windows.Forms.Form
     $historyForm.Text = 'CENM - Lịch sử thùng đã xử lý'
@@ -86,7 +106,7 @@ function Show-CenmHistoryDialog {
     $historyLayout.Padding = New-Object Windows.Forms.Padding(20)
     $historyLayout.ColumnCount = 1
     $historyLayout.RowCount = 4
-    foreach ($height in @(44,52)) { $null = $historyLayout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',$height))) }
+    foreach ($height in @(44,108)) { $null = $historyLayout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',$height))) }
     $null = $historyLayout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Percent',100)))
     $null = $historyLayout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',75)))
     $historyForm.Controls.Add($historyLayout)
@@ -97,15 +117,21 @@ function Show-CenmHistoryDialog {
     $historyLayout.Controls.Add($historyTitle,0,0)
     $searchBar = New-Object Windows.Forms.TableLayoutPanel
     $searchBar.Dock = 'Fill'
-    $searchBar.ColumnCount = 3
+    $searchBar.ColumnCount = 4
+    $searchBar.RowCount=2
+    $null=$searchBar.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',48)))
+    $null=$searchBar.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',56)))
     $null = $searchBar.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('Absolute',100)))
     $null = $searchBar.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('Percent',100)))
     $null = $searchBar.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('Absolute',140)))
+    $null = $searchBar.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('Absolute',120)))
     $searchLabel = New-Object Windows.Forms.Label
     $searchLabel.Text = 'Tìm thùng'
     $searchLabel.Dock = 'Fill'
     $searchLabel.TextAlign = 'MiddleLeft'
     $historySearch = New-Object Windows.Forms.TextBox
+    $historySearch.Name='HistorySearch'
+    $historySearch.AccessibleName='Tìm số thùng hoặc thư mục'
     $historySearch.Dock = 'Fill'
     $historySearch.Margin = New-Object Windows.Forms.Padding(3,9,16,3)
     $refreshHistory = New-Object Windows.Forms.Button
@@ -115,6 +141,19 @@ function Show-CenmHistoryDialog {
     $searchBar.Controls.Add($searchLabel,0,0)
     $searchBar.Controls.Add($historySearch,1,0)
     $searchBar.Controls.Add($refreshHistory,2,0)
+    $clearHistory=New-Object Windows.Forms.Button;$clearHistory.Text='Bỏ lọc';$clearHistory.Dock='Fill';$clearHistory.Margin=New-Object Windows.Forms.Padding(3,3,0,8)
+    $searchBar.Controls.Add($clearHistory,3,0)
+    $filterBar=New-Object Windows.Forms.FlowLayoutPanel;$filterBar.Dock='Fill';$filterBar.WrapContents=$true
+    $filterLabel=New-Object Windows.Forms.Label;$filterLabel.Text='Kết quả';$filterLabel.AutoSize=$true;$filterLabel.Margin=New-Object Windows.Forms.Padding(0,8,6,0)
+    $historyResult=New-Object Windows.Forms.ComboBox;$historyResult.Name='HistoryResult';$historyResult.DropDownStyle='DropDownList';$historyResult.Width=160
+    foreach($label in @('Tất cả','Đang xử lý','Hoàn thành','Lỗi','Đã hủy','Bị gián đoạn')){$null=$historyResult.Items.Add($label)};$historyResult.SelectedIndex=0
+    $fromLabel=New-Object Windows.Forms.Label;$fromLabel.Text='Từ ngày';$fromLabel.AutoSize=$true;$fromLabel.Margin=New-Object Windows.Forms.Padding(14,8,4,0)
+    $historyFrom=New-Object Windows.Forms.DateTimePicker;$historyFrom.Name='HistoryFrom';$historyFrom.Format='Custom';$historyFrom.CustomFormat='dd/MM/yyyy';$historyFrom.ShowCheckBox=$true;$historyFrom.Checked=$false;$historyFrom.Width=145
+    $toLabel=New-Object Windows.Forms.Label;$toLabel.Text='Đến';$toLabel.AutoSize=$true;$toLabel.Margin=New-Object Windows.Forms.Padding(12,8,4,0)
+    $historyTo=New-Object Windows.Forms.DateTimePicker;$historyTo.Name='HistoryTo';$historyTo.Format='Custom';$historyTo.CustomFormat='dd/MM/yyyy';$historyTo.ShowCheckBox=$true;$historyTo.Checked=$false;$historyTo.Width=145
+    $historyCount=New-Object Windows.Forms.Label;$historyCount.AutoSize=$true;$historyCount.Margin=New-Object Windows.Forms.Padding(16,8,0,0)
+    $filterBar.Controls.AddRange(@($filterLabel,$historyResult,$fromLabel,$historyFrom,$toLabel,$historyTo,$historyCount))
+    $searchBar.Controls.Add($filterBar,0,1);$searchBar.SetColumnSpan($filterBar,4)
     $historyLayout.Controls.Add($searchBar,0,1)
     $historyGrid = New-Object Windows.Forms.DataGridView
     $historyGrid.Dock = 'Fill'
@@ -145,13 +184,16 @@ function Show-CenmHistoryDialog {
     $historyDetail.Margin = New-Object Windows.Forms.Padding(0,12,0,0)
     $historyDetail.Text = 'Chọn một dòng để xem chi tiết. Lịch sử được lưu trên máy này.'
     $historyLayout.Controls.Add($historyDetail,0,3)
-    $historyState = @{ Records = @() }
+    $historyState = @{ Records = @();Suppress=$false }
     $applyHistoryFilter = {
+        if($historyState.Suppress){return}
         $historyGrid.Rows.Clear()
-        $query = $historySearch.Text.Trim()
-        foreach ($record in $historyState.Records) {
-            if ($query -and ($record.BoxNumber+' '+$record.Name+' '+$record.Folder).IndexOf($query,[StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
-            $resultText = switch ($record.State) { 'completed' { 'Hoàn tất' }; 'failed' { 'Lỗi' }; 'interrupted' { 'Bị gián đoạn' }; default { 'Đang xử lý' } }
+        $stateCodes=@('all','running','completed','failed','cancelled','interrupted')
+        $from=if($historyFrom.Checked){$historyFrom.Value.Date}else{$null};$to=if($historyTo.Checked){$historyTo.Value.Date}else{$null}
+        try{$filtered=@(Get-CenmFilteredHistory -Records $historyState.Records -Query $historySearch.Text.Trim() -State $stateCodes[[Math]::Max(0,$historyResult.SelectedIndex)] -DateFrom $from -DateTo $to)}
+        catch{$historyCount.Text='0 lượt';$historyDetail.Text=$_.Exception.Message;return}
+        foreach ($record in $filtered) {
+            $resultText = switch ($record.State) { 'completed' { 'Hoàn thành' }; 'failed' { 'Lỗi' }; 'cancelled' {'Đã hủy'}; 'interrupted' { 'Bị gián đoạn' }; default { 'Đang xử lý' } }
             $started = [DateTimeOffset]::Parse($record.Started).LocalDateTime.ToString('dd/MM/yyyy HH:mm:ss')
             $finished = if ($record.Finished) { [DateTimeOffset]::Parse($record.Finished).LocalDateTime.ToString('dd/MM/yyyy HH:mm:ss') } else { '—' }
             $rowIndex = $historyGrid.Rows.Add($record.BoxNumber,$started,$finished,('{0} / {1}' -f $record.Uploaded,$record.Total),$resultText,$record.Folder)
@@ -160,6 +202,7 @@ function Show-CenmHistoryDialog {
                 'completed' { [Drawing.Color]::ForestGreen }; 'failed' { [Drawing.Color]::Firebrick }; default { [Drawing.Color]::DarkOrange }
             }
         }
+        $historyCount.Text=('{0} / {1} lượt' -f $historyGrid.Rows.Count,$historyState.Records.Count)
         if (-not $historyGrid.Rows.Count) { $historyDetail.Text = 'Chưa có lịch sử phù hợp. Các lần chạy từ phiên bản này sẽ được tự động lưu.' }
         else { $historyGrid.ClearSelection(); $historyGrid.Rows[0].Selected = $true }
     }
@@ -168,6 +211,14 @@ function Show-CenmHistoryDialog {
         & $applyHistoryFilter
     }
     $historySearch.Add_TextChanged($applyHistoryFilter)
+    $historyResult.Add_SelectedIndexChanged($applyHistoryFilter)
+    $historyFrom.Add_ValueChanged($applyHistoryFilter);$historyTo.Add_ValueChanged($applyHistoryFilter)
+    $clearHistory.Add_Click({
+        $historyState.Suppress=$true
+        try{$historySearch.Text='';$historyResult.SelectedIndex=0;$historyFrom.Checked=$false;$historyTo.Checked=$false}
+        finally{$historyState.Suppress=$false}
+        & $applyHistoryFilter
+    })
     $refreshHistory.Add_Click($loadHistory)
     $historyGrid.Add_SelectionChanged({
         if ($historyGrid.SelectedRows.Count) {
@@ -179,11 +230,12 @@ function Show-CenmHistoryDialog {
         param($sender,$eventArgs)
         if ($eventArgs.RowIndex -lt 0) { return }
         $record = $historyGrid.Rows[$eventArgs.RowIndex].Tag
-        if ($record -and $record.Error) {
+        if ($record -and $record.Error -and $record.State -ne 'cancelled') {
             $info = New-CenmErrorInfo -Message $record.Error -BoxName $record.BoxNumber -LogPath $record.LogPath
             Show-CenmErrorDialog -Owner $historyForm -Info $info
         }
     })
     & $loadHistory
+    if($OnReady){& $OnReady ([pscustomobject]@{Form=$historyForm;Search=$historySearch;Result=$historyResult;From=$historyFrom;To=$historyTo;Clear=$clearHistory;Refresh=$refreshHistory;Grid=$historyGrid;Count=$historyCount;Apply=$applyHistoryFilter})}
     try { $null = $historyForm.ShowDialog($Owner) } finally { $historyForm.Dispose() }
 }

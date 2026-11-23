@@ -1,7 +1,10 @@
 <!doctype html><meta charset="utf-8"><title>CENM offline test fixture</title>
+<input id="ctl00_ContentPlaceHolder1_NGAYD" value="22/09/2023" onchange="renderList()">
+<input id="ctl00_ContentPlaceHolder1_NGAYC" value="22/09/2023" onchange="renderList()">
+<span id="ctl00_ContentPlaceHolder1_klk">Tất cả</span>
 <input id="ctl00_ContentPlaceHolder1_so_cc" readonly>
 <input id="ctl00_ContentPlaceHolder1_GR_lke_slide_an" value="1" onchange="renderList()">
-<span id="ctl00_ContentPlaceHolder1_GR_lke_slide_trang">2</span>
+<span id="ctl00_ContentPlaceHolder1_GR_lke_slide_trang">1</span>
 <table id="ctl00_ContentPlaceHolder1_GR_lke"></table>
 <span id="ctl00_ContentPlaceHolder1_NPa_cc" class="css_tab_ngang_de" paid="panel" onclick="this.className='css_tab_ngang_ac';document.getElementById('panel').style.display=''">Cong chung</span>
 <div id="panel" style="display:none">
@@ -12,9 +15,9 @@
 <input type="file" id="ctl00_ContentPlaceHolder1_fileImp" style="display:none" onchange="saveFile(this)">
 <script>
 const dossiers = [
- {id:'101',number:'HS1',cc:'007414',attachments:[{ten:'0014-009999-2023-VB',loai:'VB',id_file:'wrong-file',goc:'.pdf',trangthai:'X',bt:'1'}]},
- {id:'102',number:'HS2',cc:'999998',attachments:[]},
- {id:'103',number:'HS3',cc:'007415',attachments:[]}
+ {id:'101',number:'HS1',date:'22/09/2023',cc:'007414',attachments:[{ten:'0014-009999-2023-VB',loai:'VB',id_file:'wrong-file',goc:'.pdf',trangthai:'X',bt:'1'}]},
+ {id:'102',number:'HS2',date:'22/09/2023',cc:'999998',attachments:[]},
+ {id:'103',number:'HS3',date:'23/09/2023',cc:'007415',attachments:[{ten:'0014-007415-2023-VB',loai:'VB',id_file:'already-saved',goc:'.pdf',trangthai:'X',bt:'1'}]}
 ];
 window.stats = {uploads:0,deletes:0,pairs:[]};
 window.b_so_id=0; window.b_grfiId='ctl00_ContentPlaceHolder1_GR_fi'; window.b_choAct=0;
@@ -24,7 +27,12 @@ const active = () => dossiers.find(row => row.id===String(window.b_so_id));
 function renderList(){
  const page=Number(document.getElementById('ctl00_ContentPlaceHolder1_GR_lke_slide_an').value);
  const grid=document.getElementById('ctl00_ContentPlaceHolder1_GR_lke');grid.innerHTML='';
- for(const record of dossiers.slice((page-1)*2,page*2)){
+  const from=document.getElementById('ctl00_ContentPlaceHolder1_NGAYD').value;
+  const to=document.getElementById('ctl00_ContentPlaceHolder1_NGAYC').value;
+  const parse=value=>{const [d,m,y]=value.split('/').map(Number);return new Date(y,m-1,d).getTime()};
+  const rows=dossiers.filter(record=>parse(record.date)>=parse(from)&&parse(record.date)<=parse(to));
+  document.getElementById('ctl00_ContentPlaceHolder1_GR_lke_slide_trang').textContent=String(Math.max(1,Math.ceil(rows.length/2)));
+  for(const record of rows.slice((page-1)*2,page*2)){
   const row=grid.insertRow();row.setAttribute('hang','1');
   for(const [key,value] of [['so_id',record.id],['so_hs',record.number]]){const cell=row.insertCell();cell.setAttribute('cot',key);cell.textContent=value;}
   row.onclick=()=>{selectedId=record.id;clearTimeout(window.b_choAct);window.b_choAct=setTimeout(()=>pcchs_hs_P_CHUYEN_HANG(0),300);};
@@ -74,8 +82,7 @@ function deleteFile(){
  },100);
 }
 function UP_FILE_SAVE_KQ(){alert('Luu file thanh cong');pcchs_hs_P_CHUYEN_HANG(0);}
-function saveFile(input){
- const pdf=input.files[0];const record=active();const data={...drafts[attachmentIndex]};
+ function commitFile(input,pdf,record,data){
  setTimeout(()=>{
   data.id_file='uploaded-'+record.id;data.goc='.pdf';data.trangthai='X';
   record.attachments=record.attachments.filter(row=>row.ten!==data.ten);record.attachments.push(data);
@@ -83,5 +90,16 @@ function saveFile(input){
   window.UP_FILE_SAVE_KQ('OK');input.value='';
  },100);
 }
+ function saveFile(input){
+  const pdf=input.files[0];const record=active();const data={...drafts[attachmentIndex]};
+  if(record.attachments.some(row=>row.ten===data.ten && row.id_file)){
+   const popup=document.createElement('div');popup.className='sweet-alert';popup.style='position:fixed;left:30px;top:30px;width:420px;padding:30px;background:white;z-index:9999';
+   popup.innerHTML='<h2>Cảnh báo đè file</h2><p>Bạn đang upload đè vào Văn bản/hồ sơ đã có, nếu đè lên các dữ liệu ký số của file cũ sẽ mất! Có đè lên file cũ không?</p>';
+   const no=document.createElement('button');no.textContent='Không đồng ý';no.onclick=()=>{popup.remove();input.value=''};
+   const yes=document.createElement('button');yes.textContent='Đồng ý đè';yes.onclick=()=>{popup.remove();commitFile(input,pdf,record,data)};
+   popup.append(no,yes);document.body.append(popup);return;
+  }
+  commitFile(input,pdf,record,data);
+ }
 renderList();
 </script>

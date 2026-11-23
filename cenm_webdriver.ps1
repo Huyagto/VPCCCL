@@ -20,18 +20,40 @@ elseif ($SoThung) { $boxes = @(Get-CenmBox -SoThung $SoThung) }
 else { Show-CenmClient; return }
 $script:CenmBoxProgress = @{}
 $script:CenmBrowsers = @{}
+$script:CenmEditionSlug=''
+$editionPath=Join-Path $PSScriptRoot 'EDITION.txt'
+if(Test-Path -LiteralPath $editionPath){$editionLines=@(Get-Content -LiteralPath $editionPath -Encoding UTF8);if($editionLines.Count -gt 2){$script:CenmEditionSlug=[string]$editionLines[2]}}
+function ConvertTo-CenmEditionStatus([string]$Message,[string]$State){
+    if($script:CenmEditionSlug -ne 'Kiet' -or $State -eq 'failed'){return $Message}
+    switch -Regex ($Message){
+        'Mất kết nối|Đang đóng tab|Đang đăng nhập lại' {return 'Kiệt đang nhập viện, đợi xíu...'}
+        'Đã đăng nhập lại' {return 'Kiệt xuất viện rồi, làm tiếp nha!'}
+        'Đang upload' {return ($Message -replace '^Đang upload','Kiệt đang up file, đợi xíu...')}
+        'Đang dò ngày kế tiếp' {return ($Message -replace '^Đang dò ngày kế tiếp','Kiệt đang lục hồ sơ ngày hôm sau...')}
+        'Đang tìm hồ sơ' {return ($Message -replace '^Đang tìm hồ sơ','Kiệt đang lục hồ sơ, đợi xíu...')}
+        'Đang kiểm tra' {return ($Message -replace '^Đang kiểm tra','Kiệt đang kiểm tra lại...')}
+        'Đang mở Chrome|Chrome đang chạy ẩn' {return 'Kiệt đang mở Chrome bí mật, đợi xíu...'}
+        'Đang đăng nhập' {return 'Kiệt đang đăng nhập, đợi xíu...'}
+        'Đang xử lý' {return ($Message -replace '^Đang xử lý','Kiệt đang xử lý')}
+        'Đã hoàn tất:' {return ($Message -replace '^Đã hoàn tất:','Kiệt làm xong rồi:')}
+        'Đã hoàn tất tất cả thùng' {return 'Kiệt làm xong hết rồi!'}
+        default {return $Message}
+    }
+}
 function Set-CenmClientStatus([string]$Message, [int]$Index = -1, [string]$State = 'running') {
+    $Message=ConvertTo-CenmEditionStatus $Message $State
     if ($StatusPath) {
         $errorInfo = $null
         if ($State -eq 'failed') {
             $errorInfo = New-CenmErrorInfo -Message $Message -BoxName $script:CenmResumeBox.Name -Dossier $script:CenmContext.Number -File $script:CenmContext.File -Stage $script:CenmContext.Stage -LogPath $script:CenmLogPath
         }
-        $data = @{ Message = $Message; Index = $Index; State = $State; Uploads = $script:CenmBoxProgress; Browsers = $script:CenmBrowsers; ErrorInfo = $errorInfo } | ConvertTo-Json -Depth 6 -Compress
+        $data = @{ Message = $Message; Index = $Index; State = $State; Uploads = $script:CenmBoxProgress; Browsers = $script:CenmBrowsers; ErrorInfo = $errorInfo; HistoryId=$script:CenmHistoryEntry.Record.Id } | ConvertTo-Json -Depth 6 -Compress
         [IO.File]::WriteAllText(($StatusPath + '.tmp'), $data, [Text.UTF8Encoding]::new($false))
         Move-Item -LiteralPath ($StatusPath + '.tmp') -Destination $StatusPath -Force
     }
 }
 Set-CenmClientStatus 'Đang mở Chrome...'
+Assert-CenmNotCancelled
 $chrome = @(
     "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
     "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
@@ -45,6 +67,16 @@ $build = ($version.Split('.')[0..2]) -join '.'
 $cache = Join-Path $PSScriptRoot ".cenm-driver\$build"
 $driverPath = Join-Path $cache 'chromedriver-win64\chromedriver.exe'
 if (-not (Test-Path -LiteralPath $driverPath)) {
+    $driverMutex=[Threading.Mutex]::new($false,('Local\CENMChromeDriver-'+$build))
+    $driverOwned=$false
+    try{
+    $driverDeadline=[datetime]::UtcNow.AddSeconds(180)
+    while(-not $driverOwned -and [datetime]::UtcNow -lt $driverDeadline){
+        Assert-CenmNotCancelled
+        try{$driverOwned=$driverMutex.WaitOne(400)}catch [Threading.AbandonedMutexException]{$driverOwned=$true}
+    }
+    if(-not $driverOwned){throw 'Phien khac dang chuan bi ChromeDriver. Vui long thu lai sau.'}
+    if(-not (Test-Path -LiteralPath $driverPath)){
     Write-Host "Dang tai ChromeDriver cho Chrome $version (chi lan dau)..."
     $metadata = Invoke-RestMethod 'https://googlechromelabs.github.io/chrome-for-testing/latest-patch-versions-per-build-with-downloads.json' -TimeoutSec 30
     $release = $metadata.builds.PSObject.Properties[$build].Value
@@ -54,14 +86,20 @@ if (-not (Test-Path -LiteralPath $driverPath)) {
     $archive = Join-Path $cache 'driver.zip'
     Invoke-WebRequest -UseBasicParsing -Uri $download.url -OutFile $archive -TimeoutSec 120
     Expand-Archive -LiteralPath $archive -DestinationPath $cache -Force
+    }
+    }finally{if($driverOwned){$driverMutex.ReleaseMutex()};$driverMutex.Dispose()}
 }
 
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+Assert-CenmNotCancelled
 $listener.Start()
 $port = $listener.LocalEndpoint.Port
 $listener.Stop()
 $baseUrl = "http://127.0.0.1:$port"
 $driverProcess = $null
+$sessionId = $null
+$accountSessionMutex = $null
+$accountSessionMutexOwned = $false
 
 function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null) {
     $request = @{ Method = $Method; Uri = "$baseUrl$Path"; TimeoutSec = 15 }
@@ -76,8 +114,120 @@ function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null) {
     }
 }
 
+function Invoke-CenmLogout {
+    param([string]$SessionId,[switch]$Quiet)
+    if(-not $Quiet){Assert-CenmNotCancelled}
+    if(-not $Quiet){Set-CenmClientStatus 'Lỗi đường truyền. Đang đăng xuất CENM để tạo lại kết nối...' $script:CenmActiveBoxIndex}
+    try {
+        $connectionNoticeClosed=$false
+        try {
+            $notice = Invoke-WebDriver GET "/session/$SessionId/alert/text"
+            if (Test-CenmRecoverableConnectionText -Text $notice) {
+                $null = Invoke-WebDriver POST "/session/$SessionId/alert/accept" @{}
+                Write-CenmLog 'LOGOUT_CONNECTION_NOTICE_CLOSED' @{Message=$notice}
+                $connectionNoticeClosed=$true
+            }
+        } catch {
+            if ($_.ErrorDetails.Message -notmatch 'no such alert') { Write-CenmLog 'LOGOUT_ALERT_CHECK_FAILED' @{Error=(Get-CenmErrorText $_)} }
+        }
+        # The broken page can recreate the same connection alert immediately.
+        # Do not run more DOM commands on it; recovery will quarantine the page.
+        if($connectionNoticeClosed){return $false}
+        $logoutScript = @'
+const normalize = text => (text || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').replace(/\s+/g,' ').trim().toLowerCase();
+const visible = el => el && el.getClientRects().length && !el.disabled;
+const signature = el => normalize([
+    el.textContent, el.value, el.title, el.getAttribute('aria-label'), el.id,
+    el.name, el.className, el.getAttribute('href'), el.getAttribute('onclick'),
+    el.querySelector('img')?.alt, el.querySelector('img')?.title, el.querySelector('img')?.src
+].filter(Boolean).join(' '));
+const logoutPattern = /dang xuat|dang thoat|thoat(?: he thong)?|ket thuc|logout|log out|logoff|sign out|signout|login\.aspx/;
+const controls = [...document.querySelectorAll('a,button,input,[role="button"],[onclick]')].filter(visible);
+const logout = controls.find(el => logoutPattern.test(signature(el)));
+if (logout) {
+    const description = signature(logout).slice(0,160);
+    logout.click();
+    return {clicked:true,opened:false,description};
+}
+const account = controls.find(el => /nguoi sd|nguoi su dung|tai khoan|account|user menu/.test(signature(el)));
+if (account) {
+    account.click();
+    return {clicked:false,opened:true,description:signature(account).slice(0,160)};
+}
+return {clicked:false,opened:false,description:''};
+'@
+        $result = $null
+        for ($locationAttempt = 0; $locationAttempt -lt 2; $locationAttempt++) {
+            for ($pass = 0; $pass -lt 2; $pass++) {
+                $result = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{script=$logoutScript;args=@()}
+                if ($result.clicked) { break }
+                if (-not $result.opened) { break }
+                Start-Sleep -Milliseconds 500
+            }
+            if ($result.clicked) { break }
+            if ($locationAttempt -eq 0) {
+                Write-CenmLog 'LOGOUT_CONTROL_NOT_FOUND_OPENING_MENU' @{Description=$result.description}
+                $null=Invoke-WebDriver POST "/session/$SessionId/url" @{url='https://hcm.cenm.vn/menuM.aspx'}
+                Start-Sleep -Seconds 1
+                try {
+                    $menuNotice=Invoke-WebDriver GET "/session/$SessionId/alert/text"
+                    if(Test-CenmRecoverableConnectionText -Text $menuNotice){$null=Invoke-WebDriver POST "/session/$SessionId/alert/accept" @{}}
+                } catch { if($_.ErrorDetails.Message -notmatch 'no such alert'){Write-CenmLog 'LOGOUT_MENU_NOTICE_FAILED' @{Error=(Get-CenmErrorText $_)}} }
+            }
+        }
+        if (-not $result.clicked) {
+            Write-CenmLog 'LOGOUT_CONTROL_NOT_FOUND' @{Description=$result.description}
+            return $false
+        }
+        Write-CenmLog 'LOGOUT_CLICKED' @{Description=$result.description}
+        $deadline = (Get-Date).AddSeconds(8)
+        do {
+            if(-not $Quiet){Assert-CenmNotCancelled}
+            try {
+                $alert = Invoke-WebDriver GET "/session/$SessionId/alert/text"
+                $plain = ((($alert.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', '') -replace '[đĐ]', 'd').ToLowerInvariant())
+                if(Test-CenmRecoverableConnectionText -Text $alert){
+                    $null = Invoke-WebDriver POST "/session/$SessionId/alert/accept" @{}
+                    Write-CenmLog 'LOGOUT_CONNECTION_NOTICE_REOPENED' @{Message=$alert}
+                    return $false
+                }
+                if ($plain -match 'dang xuat|thoat|logout|log out|co.{0,20}dong y') {
+                    $null = Invoke-WebDriver POST "/session/$SessionId/alert/accept" @{}
+                    Write-CenmLog 'LOGOUT_CONFIRM_ACCEPTED' @{Message=$alert}
+                }
+            } catch {
+                if ($_.ErrorDetails.Message -notmatch 'no such alert') { Write-CenmLog 'LOGOUT_CONFIRM_CHECK_FAILED' @{Error=(Get-CenmErrorText $_)} }
+            }
+            try {
+                $url = Invoke-WebDriver GET "/session/$SessionId/url"
+                if ($url -match '/login\.aspx(?:\?|$)') { Write-CenmLog 'LOGOUT_COMPLETED'; return $true }
+            } catch { }
+            Start-Sleep -Milliseconds 300
+        } while ((Get-Date) -lt $deadline)
+        Write-CenmLog 'LOGOUT_CLICKED_WITHOUT_REDIRECT'
+        return $true
+    } catch {
+        Write-CenmLog 'LOGOUT_FAILED_CONTINUING_WITH_COOKIE_CLEAR' @{Error=(Get-CenmErrorText $_)}
+        return $false
+    }
+}
+
 function Open-CenmAuthenticatedPage {
-    param([string]$SessionId)
+    param([string]$SessionId,[switch]$ForceFreshLogin)
+    Assert-CenmNotCancelled
+    if($ForceFreshLogin){
+        try{
+            try{
+                $notice=Invoke-WebDriver GET "/session/$SessionId/alert/text"
+                if(Test-CenmRecoverableConnectionText -Text $notice){$null=Invoke-WebDriver POST "/session/$SessionId/alert/accept" @{}}
+            }catch{if($_.ErrorDetails.Message -notmatch 'no such alert'){throw}}
+            $null=Invoke-WebDriver DELETE "/session/$SessionId/cookie"
+            Write-CenmLog 'SESSION_COOKIES_CLEARED'
+        }catch{
+            Write-CenmLog 'SESSION_COOKIE_CLEAR_FAILED' @{Error=(Get-CenmErrorText $_)}
+            throw 'Khong tao duoc phien dang nhap CENM moi de khoi phuc ket noi.'
+        }
+    }
     $null = Invoke-WebDriver POST "/session/$sessionId/url" @{ url = 'https://hcm.cenm.vn/login.aspx' }
     if ($CredentialPath) {
         $credential = Import-Clixml -LiteralPath $CredentialPath
@@ -99,16 +249,24 @@ return {ready:true,button};
 '@
         try {
             $loginDeadline = (Get-Date).AddSeconds(30)
+            $alreadyAuthenticated=$false
             do {
+                Assert-CenmNotCancelled
+                try{
+                    $loginUrl=Invoke-WebDriver GET "/session/$sessionId/url"
+                    if($loginUrl -match '^https://hcm\.cenm\.vn/(?!login\.aspx)'){$alreadyAuthenticated=$true;break}
+                }catch{}
                 $login = Invoke-WebDriver POST "/session/$sessionId/execute/sync" @{ script = $loginScript; args = @($credential.UserName, $credential.GetNetworkCredential().Password) }
                 if ($login.ready) { break }
                 Start-Sleep -Milliseconds 300
             } while ((Get-Date) -lt $loginDeadline)
-            if (-not $login.ready) { throw 'Khong tim thay day du o tai khoan, mat khau va nut Dang nhap sau 30 giay.' }
-            $loginButtonId = $login.button.'element-6066-11e4-a52e-4f735466cecf'
-            if (-not $loginButtonId) { throw 'Khong lay duoc nut Dang nhap cua CENM.' }
-            $null = Invoke-WebDriver POST "/session/$sessionId/element/$loginButtonId/click" @{}
-            Write-CenmLog 'LOGIN_SUBMITTED'
+            if(-not $alreadyAuthenticated){
+                if (-not $login.ready) { throw 'Khong tim thay day du o tai khoan, mat khau va nut Dang nhap sau 30 giay.' }
+                $loginButtonId = $login.button.'element-6066-11e4-a52e-4f735466cecf'
+                if (-not $loginButtonId) { throw 'Khong lay duoc nut Dang nhap cua CENM.' }
+                $null = Invoke-WebDriver POST "/session/$sessionId/element/$loginButtonId/click" @{}
+                Write-CenmLog 'LOGIN_SUBMITTED'
+            }else{Write-CenmLog 'LOGIN_ALREADY_AUTHENTICATED'}
         } finally { $credential = $null }
     }
     Set-CenmClientStatus 'Đang đăng nhập. Bấm Xem Chrome ở dòng đang chạy nếu cần.' $script:CenmActiveBoxIndex
@@ -116,8 +274,23 @@ return {ready:true,button};
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $nextStatus = Get-Date
     $clicked = $false
+    $loginWaitStarted = Get-Date
     while ((Get-Date) -lt $deadline) {
+        Assert-CenmNotCancelled
+        try {
+            $notice = Invoke-WebDriver GET "/session/$sessionId/alert/text"
+            if (-not (Test-CenmRecoverableConnectionText -Text $notice)) { throw "Trang dang co thong bao can kiem tra: $notice" }
+            Write-CenmLog 'LOGIN_CONNECTION_NOTICE' @{Message=$notice}
+            $null = Invoke-WebDriver POST "/session/$sessionId/alert/accept" @{}
+            throw "CENM_RELOGIN_REQUIRED: $notice"
+        } catch {
+            if (Test-CenmMissingConnection -Record $_) { throw }
+            if ($_.ErrorDetails.Message -notmatch 'no such alert') { throw }
+        }
         $currentUrl = Invoke-WebDriver GET "/session/$sessionId/url"
+        if ($currentUrl -match '^https://hcm\.cenm\.vn/login\.aspx' -and $CredentialPath -and ((Get-Date) - $loginWaitStarted).TotalSeconds -ge 5) {
+            throw 'CENM_RELOGIN_REQUIRED: Chua dang nhap hoac phien dang nhap da het han.'
+        }
         if ($currentUrl -match '^https://hcm\.cenm\.vn/(?!login\.aspx)') {
             $elements = Invoke-WebDriver POST "/session/$sessionId/elements" @{
                 using = 'css selector'; value = 'span[id="barG_pcchs_hs_st"]'
@@ -147,15 +320,29 @@ return {ready:true,button};
 }
 
 try {
+    if($CredentialPath){
+        $lockCredential=Import-Clixml -LiteralPath $CredentialPath
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try{$accountKey=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($lockCredential.UserName.Trim().ToLowerInvariant()))).Replace('-','').Substring(0,32)}finally{$sha.Dispose();$lockCredential=$null}
+        $accountSessionMutex=[Threading.Mutex]::new($false,('Local\CENMScan-Account-'+$accountKey))
+        Set-CenmClientStatus 'Đang chờ phiên tài khoản CENM được giải phóng...' $script:CenmActiveBoxIndex
+        while(-not $accountSessionMutexOwned){
+            Assert-CenmNotCancelled
+            try{$accountSessionMutexOwned=$accountSessionMutex.WaitOne(500)}catch [Threading.AbandonedMutexException]{$accountSessionMutexOwned=$true}
+        }
+        Write-CenmLog 'ACCOUNT_SESSION_LOCK_ACQUIRED' @{Key=$accountKey}
+    }
     $driverProcess = Start-Process -FilePath $driverPath -ArgumentList "--port=$port" -WindowStyle Hidden -PassThru
     $ready = $false
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        Assert-CenmNotCancelled
         try { $null = Invoke-WebDriver GET '/status'; $ready = $true; break }
         catch { Start-Sleep -Milliseconds 300 }
     }
     if (-not $ready) { throw 'Khong khoi dong duoc ChromeDriver.' }
     $script:CenmHistoryEntry = $null
     for ($index = 0; $index -lt $boxes.Count; $index++) {
+        Assert-CenmNotCancelled
         $box = $boxes[$index]
         $script:CenmHistoryEntry = $null
         $script:CenmHistoryEntry = Start-CenmBoxHistory -Box $box
@@ -181,7 +368,9 @@ try {
         $null = Set-CenmChromeVisible -Browser $browser -Visible $false
         Set-CenmClientStatus "Chrome đang chạy ẩn cho thùng: $($box.Name)" $index
     }
-    Open-CenmAuthenticatedPage -SessionId $sessionId
+    Invoke-CenmReadWithRecovery -SessionId $sessionId -Number $box.Name -Operation {
+        Open-CenmAuthenticatedPage -SessionId $sessionId
+    }
         Set-CenmClientStatus "Đang xử lý: $($box.Name)" $index
         Write-CenmLog 'BOX_STARTED' @{ Name = $box.Name; Folder = $box.Path }
         Invoke-CenmReadWithRecovery -SessionId $sessionId -Number $box.Name -Operation {
@@ -189,7 +378,7 @@ try {
             Set-CenmAllUsers -SessionId $sessionId
             Click-CenmNotarizationTab -SessionId $sessionId
         }
-        Invoke-CenmSequentialFiles -SessionId $sessionId -Folder $box.Path -OnProgress {
+        Invoke-CenmSequentialFiles -SessionId $sessionId -Folder $box.Path -NgayBatDau $box.NgayBatDau -NgayKetThuc $box.NgayKetThuc -OnProgress {
             param($Uploaded, $Total, $Phase)
             $script:CenmBoxProgress[[string]$script:CenmActiveBoxIndex] = @{ Uploaded = $Uploaded; Total = $Total }
             Update-CenmBoxHistory -Entry $script:CenmHistoryEntry -Uploaded $Uploaded -Total $Total
@@ -200,6 +389,17 @@ try {
     }
     Set-CenmClientStatus 'Đã hoàn tất tất cả thùng.' $boxes.Count 'completed'
 } catch {
+    if((Test-CenmCancelledRecord $_) -or (Test-CenmCancelRequested)){
+        $unconfirmed=[bool]($_.Exception.Data['CenmUnconfirmed'] -or $script:CenmMutationPending)
+        $cancelMessage=(New-CenmCancellationError -Unconfirmed:$unconfirmed).Message
+        $cancelState=if($unconfirmed){'cancelled-unconfirmed'}else{'cancelled'}
+        if($script:CenmHistoryEntry -and $script:CenmHistoryEntry.Record.State -ne 'completed'){
+            Update-CenmBoxHistory -Entry $script:CenmHistoryEntry -State cancelled -ErrorMessage $cancelMessage
+        }
+        Set-CenmClientStatus $cancelMessage $index $cancelState
+        Write-CenmLog 'RUN_CANCELLED' @{Unconfirmed=$unconfirmed}
+        return
+    }
     if ($script:CenmHistoryEntry -and $script:CenmHistoryEntry.Record.State -ne 'completed') {
         $historyError = Get-CenmErrorText $_
         try { Update-CenmBoxHistory -Entry $script:CenmHistoryEntry -State failed -ErrorMessage $historyError }
@@ -208,8 +408,17 @@ try {
     Set-CenmClientStatus (Get-CenmErrorText $_) $index 'failed'
     throw
 } finally {
-    # Keep Chrome open; stop only this script's driver process.
+    # CENM allows one authenticated session per account. Release this worker's
+    # session and close its Chrome before another row is enabled.
+    if($StatusPath -and $sessionId){
+        try{$null=Invoke-CenmLogout -SessionId $sessionId -Quiet}catch{Write-CenmLog 'FINAL_LOGOUT_FAILED' @{Error=(Get-CenmErrorText $_)}}
+        try{$null=Invoke-WebDriver DELETE "/session/$sessionId"}catch{Write-CenmLog 'FINAL_SESSION_CLOSE_FAILED' @{Error=(Get-CenmErrorText $_)}}
+    }
     if ($driverProcess -and -not $driverProcess.HasExited) {
         Stop-Process -Id $driverProcess.Id -ErrorAction SilentlyContinue
+    }
+    if($accountSessionMutex){
+        if($accountSessionMutexOwned){try{$accountSessionMutex.ReleaseMutex();Write-CenmLog 'ACCOUNT_SESSION_LOCK_RELEASED'}catch{}}
+        $accountSessionMutex.Dispose()
     }
 }

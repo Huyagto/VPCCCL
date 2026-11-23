@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $root 'cenm_runtime.ps1')
@@ -43,6 +43,13 @@ $result = Invoke-CenmReadWithRecovery test HS1 {
     return 'recovered'
 }
 Assert ($result -eq 'recovered' -and $script:attempts -eq 2) 'Read recovery failed'
+$script:attempts = 0
+$result = Invoke-CenmReadWithRecovery test HS7 {
+    $script:attempts++
+    if ($script:attempts -le 7) { throw 'Lỗi đường truyền' }
+    return 'recovered-after-seven'
+}
+Assert ($result -eq 'recovered-after-seven' -and $script:attempts -eq 8) 'Read recovery still stopped after six attempts'
 
 $script:scenario = 'lost-upload-response'
 $script:sends = 0
@@ -91,9 +98,9 @@ Assert ($script:sends -eq 1 -and $script:polls -eq 1) 'Lost response caused repe
 $script:scenario = 'persistent'
 $script:sends = 0
 $script:polls = 0
-$rejected = $false
-try { Send-CenmDossierFile test 101 $files[0].FullName 7414 } catch { $rejected = $true }
-Assert ($rejected -and $script:sends -eq 1 -and $script:polls -eq 3 -and $script:prompts -eq 1) 'Uncertain upload did not pause safely'
+$rejected = $false;$failure=$null
+try { Send-CenmDossierFile test 101 $files[0].FullName 7414 } catch { $rejected = $true;$failure=$_ }
+Assert ($rejected -and $script:sends -eq 1 -and $script:polls -eq 3 -and $script:prompts -eq 0 -and (Test-CenmMissingConnection -Record $failure)) 'Uncertain upload did not request automatic recovery safely'
 
 $script:scenario = 'rejected'
 $script:sends = 0
@@ -116,5 +123,5 @@ Remove-CenmIncorrectAttachments test 101 $testPdf 7414
 Assert ($script:deletes -eq 1 -and $script:confirmed -eq 2 -and $script:inspections -eq 2) 'Delete recovery failed or deleted twice'
 
 $events = @(Get-Content $script:CenmLogPath | ForEach-Object { ($_ | ConvertFrom-Json).Event })
-Assert ($events -contains 'MUTATION_ACK' -and $events -contains 'MUTATION_UNCONFIRMED' -and $events -contains 'PDF_UNMATCHED') 'Required log events missing'
+Assert ($events -contains 'MUTATION_ACK' -and $events -contains 'MUTATION_CONNECTION_RECOVERY' -and $events -contains 'PDF_UNMATCHED') 'Required log events missing'
 Write-Output 'PASS: CC mapping, duplicate rejection, missing-file blocker, read recovery, no repeated upload/delete, rejection, cancellation, structured logs.'

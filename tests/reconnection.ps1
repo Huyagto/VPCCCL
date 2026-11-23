@@ -7,22 +7,33 @@ function Write-CenmLog { param($Event,$Data) }
 function Set-CenmClientStatus { param($Message,$Index) }
 function Start-Sleep { param($Seconds,$Milliseconds) }
 $script:steps = [Collections.Generic.List[string]]::new()
+function Throw-UnexpectedConnectionAlert {
+    $record=[Management.Automation.ErrorRecord]::new([Exception]::new('unexpected alert open'),'alert','NotSpecified',$null)
+    $record.ErrorDetails=[Management.Automation.ErrorDetails]::new('{"value":{"error":"unexpected alert open","data":{"text":"Lỗi đường truyền"}}}')
+    throw $record
+}
 function Invoke-WebDriver {
     param($Method,$Path,$Body)
     if ($Path.EndsWith('/alert/text')) {
-        if ($script:notice) { return 'Chưa khai báo kết nối' }
+        if ($script:noticeCount -gt 0) { return 'Chưa khai báo kết nối' }
         $errorRecord = [Management.Automation.ErrorRecord]::new([Exception]::new('no such alert'),'alert','NotSpecified',$null)
         $errorRecord.ErrorDetails = [Management.Automation.ErrorDetails]::new('{"value":{"error":"no such alert"}}')
         throw $errorRecord
     }
-    if ($Path.EndsWith('/alert/accept')) { $script:notice=$false; return }
+    if ($Path.EndsWith('/alert/accept')) { if($script:noticeCount -gt 0){$script:noticeCount--};$script:steps.Add('alert'); return }
+    if ($Path.EndsWith('/url') -and $Method -eq 'POST' -and $Body.url -eq 'about:blank') {
+        if($script:noticeCount -gt 0){Throw-UnexpectedConnectionAlert}
+        $script:steps.Add('blank');return
+    }
+    if ($Path.EndsWith('/cookie') -and $Method -eq 'DELETE') { $script:steps.Add('cookies'); return }
     if ($Path.EndsWith('/window/new')) { $script:steps.Add('new'); return @{handle='replacement'} }
     if ($Path.EndsWith('/window') -and $Method -eq 'GET') { return 'broken' }
     if ($Path.EndsWith('/window') -and $Method -eq 'DELETE') { $script:steps.Add('close'); return }
     if ($Path.EndsWith('/window') -and $Method -eq 'POST') { $script:steps.Add('switch:'+$Body.handle); return }
     throw "Unexpected command: $Method $Path"
 }
-function Open-CenmAuthenticatedPage { param($SessionId) $script:steps.Add('login') }
+function Open-CenmAuthenticatedPage { param($SessionId,[switch]$ForceFreshLogin) if(-not $ForceFreshLogin){throw 'Recovery did not request a fresh login'};$script:steps.Add('login') }
+function Invoke-CenmLogout { param($SessionId) $script:steps.Add('logout');return $true }
 function Set-CenmDateRange { param($SessionId,$NgayBatDau,$NgayKetThuc,$ScanFolder) $script:steps.Add('dates') }
 function Set-CenmAllUsers { param($SessionId) }
 function Click-CenmNotarizationTab { param($SessionId) }
@@ -32,13 +43,21 @@ $script:CenmActiveBoxIndex=2
 $script:CenmBoxProgress=@{'2'=@{Uploaded=7;Total=20}}
 $script:CenmResumeBox=@{NgayBatDau='01/01/2023';NgayKetThuc='02/01/2023';Path='offline'}
 $script:CenmResumeRow=@{Page=3;Id='101'}
-$script:notice=$true
+$script:noticeCount=3
 $signalled=$false
 try { Wait-CenmMutationResult -SessionId offline -Kind upload -Number 7414 } catch { $signalled = Test-CenmMissingConnection $_ }
 Assert $signalled 'Connection notice did not interrupt callback wait'
 Restart-CenmConnection -SessionId offline
-Assert (($script:steps -join '|') -eq 'new|switch:broken|close|switch:replacement|login|dates|page:3|row:101') 'Tab replacement or resume order incorrect'
+$firstRecovery=$script:steps -join '|'
+Assert ($firstRecovery -match '^alert\|logout\|alert\|alert\|blank\|login\|dates\|page:3\|row:101$') 'Repeated popup was not closed before login and row resume'
 Assert ($script:CenmBoxProgress['2'].Uploaded -eq 7) 'Reconnect reset PDF count'
+$script:steps.Clear();$generic=[Management.Automation.ErrorRecord]::new([Exception]::new('The remote server returned an error: (500)'),'http500','NotSpecified',$null)
+Resolve-CenmVerificationConnection -SessionId offline -Record $generic
+Assert (($script:steps -join '|') -eq 'logout|blank|login|dates|page:3|row:101') 'Generic 500 did not stop the broken page, login and restore the row'
+foreach($message in @('Lỗi đường truyền','Chưa đăng nhập','Vui lòng đăng nhập lại','Phiên đăng nhập đã hết hạn')){
+    $record=[Management.Automation.ErrorRecord]::new([Exception]::new($message),'connection','NotSpecified',$null)
+    Assert (Test-CenmVerificationConnectionError -Record $record) "Connection/login notice not classified: $message"
+}
 function Get-CenmSelectedCC { param($SessionId,$RowId) '007414' }
 function Get-CenmAttachmentVerification { param($SessionId,$RowId,$FilePath) @{ok=$script:alreadySaved;wrongNames=@()} }
 function Remove-CenmIncorrectAttachments { param($SessionId,$RowId,$FilePath,$ExpectedSoCC) }
@@ -52,7 +71,7 @@ foreach ($alreadySaved in @($true,$false)) {
     $script:alreadySaved=$alreadySaved
     $script:sends=0
     Invoke-CenmResumableUpload -SessionId offline -Row $script:CenmResumeRow -File @{FullName='offline.pdf'} -ExpectedSoCC 7414
-    $expectedSends=if($alreadySaved){1}else{2}
+    $expectedSends=if($alreadySaved){0}else{2}
     Assert ($script:sends -eq $expectedSends) 'Recovery sent an incorrect number of uploads'
     Assert (-not $script:CenmUploadInProgress) 'Upload recovery flag was not cleared'
 }
@@ -61,4 +80,4 @@ $script:sends=0
 $failed=$false
 try { Invoke-CenmResumableUpload -SessionId offline -Row $script:CenmResumeRow -File @{FullName='offline.pdf'} -ExpectedSoCC 7414 } catch { $failed=$true }
 Assert ($failed -and $script:sends -eq 4) 'Repeated connection failures did not stop after bounded retries'
-'PASS: connection notice, tab replacement, login, page/row restoration, saved-file check, PDF count preservation, bounded retries.'
+'PASS: repeated connection popup quarantine, login, page/row restoration, saved-file check, PDF count preservation, bounded retries.'

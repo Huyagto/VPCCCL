@@ -5,10 +5,17 @@
 ## Sử dụng
 
 - Mở bản EXE mới nhất trong `dist`, nhập tài khoản/mật khẩu trên client.
-- Bấm từng dòng để chọn thư mục và số thùng, sau đó bấm **Bắt đầu upload**.
-- Các thùng chạy lần lượt. Client hiển thị trạng thái và số PDF đã upload/tổng số.
-- Chrome chạy ẩn; dùng **Xem Chrome / Ẩn Chrome** ở dòng tương ứng.
-- Dùng **Lịch sử thùng** để xem các lần chạy đã lưu và tìm theo số thùng hoặc thư mục.
+- Để thêm nhanh, bấm **Chọn nhiều thùng**, chọn thư mục cha một lần rồi nhập `37, 40, 42-45`. Chương trình kiểm tra toàn bộ thư mục/PDF trước khi tạo các dòng; tối đa 200 thùng mỗi lần. Vẫn có thể bấm từng dòng để chọn một thùng.
+- Sau khi chọn nhiều, chương trình tiếp tục theo dõi thư mục cha. Thư mục `THÙNG ...` được tạo hoặc đổi tên mới sẽ được phát hiện; app chờ PDF ổn định khoảng 10 giây rồi tự thêm và tự xếp hàng. Các thư mục đã tồn tại trước lúc bật theo dõi không bị tự thêm ngoài danh sách đã chọn.
+- Sau khi chọn, bấm **Bắt đầu** riêng tại dòng muốn chạy hoặc bấm **Xếp hàng** các dòng còn lại.
+- Nút xám khi chưa có đủ tài khoản, mật khẩu, thư mục và PDF hợp lệ. Khi chạy, dòng khóa nút; thành công hiện **Hoàn thành**, lỗi cho **Thử lại**.
+- Mỗi tài khoản chỉ có một worker và một phiên Chrome CENM hoạt động. Trong lúc một dòng chạy, có thể bấm **Xếp hàng** cho các thùng khác; chúng tự chạy tuần tự sau khi worker trước logout, đóng Chrome và giải phóng token.
+- Có thể bấm **Hủy** tại dòng đang chạy. Chương trình không gửi thêm file mới, nhưng vẫn chờ CENM xác nhận file vừa gửi để tránh tải trùng. File đã lưu và số đếm được giữ lại.
+- Trước khi gửi, chương trình kiểm tra văn bản đính kèm. File đúng đã tồn tại sẽ được bỏ qua; nếu CENM vẫn hiện cảnh báo đè file, chương trình chọn **Không đồng ý** và xác minh lại thay vì ghi đè.
+- Nếu quét hết khoảng ngày của thùng mà vẫn còn PDF chưa tìm thấy hồ sơ, chương trình tự dò thêm **ngày kế tiếp** theo Số CC. Lượt kiểm tra cuối ghi nhớ và quay lại đúng ngày của từng hồ sơ.
+- Khi gặp lỗi kết nối/HTTP 500/“chưa khai báo kết nối”, chương trình đóng popup, thử logout, chuyển tab lỗi sang trang trắng để dừng vòng popup, xóa cookie rồi đăng nhập lại và trở về đúng ngày, trang, dòng. Popup tái xuất hiện được xử lý trong vòng lặp có giới hạn nên không làm treo ứng dụng. Không gửi lại thao tác upload/xóa chưa xác nhận.
+- Chrome chạy ẩn; dùng **Xem Chrome / Ẩn Chrome** ở dòng đang xử lý. Nút này bị khóa ở dòng chưa chạy, đang xếp hàng hoặc đã kết thúc để không mở nhầm Chrome của thùng khác.
+- Dùng **Lịch sử thùng** để lọc theo số thùng/thư mục, kết quả và khoảng ngày. Nút **Bỏ lọc** khôi phục toàn bộ danh sách.
 
 ## Lịch sử
 
@@ -16,6 +23,8 @@ Mỗi lần xử lý một thùng được lưu riêng tại `%LOCALAPPDATA%\CEN
 Lịch sử gồm số thùng, thư mục, thời gian bắt đầu/kết thúc, số PDF và kết quả.
 Chỉ ghi **Hoàn tất** sau khi upload và kiểm tra thành công. Lỗi giữ lại số PDF đã lưu;
 phiên bị tắt đột ngột hiển thị **Bị gián đoạn**. Chạy lại cùng thùng tạo bản ghi mới.
+Lần hủy được ghi là **Đã hủy**. Nếu mất kết nối đúng lúc CENM đang nhận file cuối,
+trạng thái là **Đã hủy (chưa xác nhận)** và nút chạy lại bị khóa để tránh gửi trùng.
 Các lần chạy từ bản có tính năng lịch sử sẽ tự động được ghi nhận; báo cáo cũ không tự nhập vào.
 
 Dữ liệu JSON nằm trên máy và tài khoản Windows hiện tại, giữ lại khi đổi bản EXE.
@@ -26,8 +35,11 @@ Không lưu mật khẩu trong lịch sử; tùy chọn ghi nhớ đăng nhập 
 
 `powershell -ExecutionPolicy Bypass -File release/build.ps1`
 
-Version hiện tại: **1.1.1**. Sửa file `VERSION` theo dạng `major.minor.patch`
-khi phát hành. Build tự đặt tên `CENMScan-v1.1.1.exe` và đồng bộ version
+Version hiện tại: **1.1.18**, sửa trực tiếp trên mã nguồn khớp EXE **v1.1.2**.
+Giữ giao diện, Chrome chạy ẩn, nút Xem Chrome / Ẩn Chrome và lịch sử của bản đó.
+Không thêm bước OCR/review nội dung PDF; vẫn đối chiếu Số CC và xác nhận file đã lưu trên CENM như v1.1.2.
+Sửa file `VERSION` theo dạng `major.minor.patch`
+khi phát hành. Build tự đặt tên `CENMScan-v1.1.18.exe` và đồng bộ version
 trong thuộc tính EXE, tiêu đề client và file SHA256 đi kèm.
 
 Các kiểm tra ở thư mục `tests` dùng dữ liệu mô phỏng, không upload lên CENM thật.

@@ -13,6 +13,18 @@ try {
     & (Join-Path $PSScriptRoot 'cenm_webdriver.ps1') -TimeoutSeconds $TimeoutSeconds -SoThung $SoThung -QueuePath $QueuePath -CredentialPath $CredentialPath -StatusPath $StatusPath
     Write-CenmLog 'RUN_FINISHED'
 } catch {
+    if(Test-CenmCancelledRecord $_){
+        $unconfirmed=[bool]$_.Exception.Data['CenmUnconfirmed']
+        $cancelState=if($unconfirmed){'cancelled-unconfirmed'}else{'cancelled'}
+        Write-CenmLog 'RUN_CANCELLED' @{ Unconfirmed=$unconfirmed }
+        if($StatusPath){
+            $previous=$null
+            if([IO.File]::Exists($StatusPath)){try{$previous=[IO.File]::ReadAllText($StatusPath)|ConvertFrom-Json}catch{}}
+            $data=@{State=$cancelState;Index=0;Message=$_.Exception.Message;Uploads=$previous.Uploads;Browsers=$previous.Browsers;HistoryId=$previous.HistoryId}
+            [IO.File]::WriteAllText($StatusPath,($data|ConvertTo-Json -Depth 6 -Compress),[Text.UTF8Encoding]::new($false))
+        }
+        return
+    }
     $message = Get-CenmErrorText $_
     Write-CenmLog 'RUN_FAILED' @{ Error = $message; Stack = $_.ScriptStackTrace; Position = $_.InvocationInfo.PositionMessage }
     if ($StatusPath) {

@@ -1,0 +1,16 @@
+﻿:root{--navy:#144b86;--ink:#193b5a;--red:#ac2338;--gold:#f8d5d9;--paper:#f9fcff;--line:#d9e7f3}
+.top{background:#eaf4ff;color:#16497c}.top a:hover,footer a:hover{color:#9e2034}
+.cover{background:radial-gradient(ellipse at 82% 2%,#ffe7e9,transparent 50%),linear-gradient(115deg,#f7fbff,#deefff)}
+.cover h1{color:#164c86}.cover .kicker,.kicker{color:#a3253a}
+.cover-actions .warm,.story a{background:#aa2439;color:#fff}.cover-actions .warm:hover,.story a:hover{background:#8b172b;color:#fff}
+.cover-actions .glass{color:#144b86;border-color:#83add2!important}
+.cover .address{border-left-color:#b3293e;background:#fff5f6}.cover .address strong{color:#a5253a}
+.notice-bar{background:#fff0f2;color:#7c2031;border-color:#f0ced5}.notice-tag{background:#b2243b;color:#fff}.notice-inner a:hover{color:#aa2439}
+.primary-service{background:linear-gradient(135deg,#dcecfe,#f7fbff);border-left-color:#276bac}
+.service-rows a:nth-child(2),.service-rows a:nth-child(3){background:#edf6ff}
+.story{background:linear-gradient(115deg,#ffeef0,#f8fbff 68%)}
+.updates article,.feature{background:#fff0f2;border-color:#efd2d8}.updates article span,.feature .label{color:#a3253a}
+.page-lead{background:linear-gradient(115deg,#e3f1ff,#fff1f3);border-color:#e5d9e1}.jobs{border-left-color:#b2243b;background:#fff0f2}
+.btn.gold{background:#aa2439;color:#fff}.btn.gold:hover{background:#8b172b;color:#fff}
+nav [aria-current=page]{color:#a3253a;box-shadow:inset 0 -2px #ae293e}
+

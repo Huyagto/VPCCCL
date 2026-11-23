@@ -1,13 +1,24 @@
 ﻿function Show-CenmClient {
+    param([scriptblock]$OnReady,[string]$WorkerEntry)
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
+    . (Join-Path $PSScriptRoot 'cenm_client_rows.ps1')
     [Windows.Forms.Application]::EnableVisualStyles()
-    $root = Join-Path $env:LOCALAPPDATA 'CENMScan'
+    $root = if($env:CENM_DATA_DIR){$env:CENM_DATA_DIR}else{Join-Path $env:LOCALAPPDATA 'CENMScan'}
     $null = New-Item -ItemType Directory -Path $root -Force
     $savedPath = Join-Path $root 'credentials.xml'
+    $editionTitle='';$editionMessage='';$editionSlug=''
+    $editionPath=Join-Path $PSScriptRoot 'EDITION.txt'
+    if(Test-Path -LiteralPath $editionPath){
+        $editionLines=@(Get-Content -LiteralPath $editionPath -Encoding UTF8)
+        if($editionLines.Count -gt 0){$editionTitle=[string]$editionLines[0]}
+        if($editionLines.Count -gt 1){$editionMessage=[string]$editionLines[1]}
+        if($editionLines.Count -gt 2){$editionSlug=[string]$editionLines[2]}
+    }
     $form = New-Object Windows.Forms.Form
     $form.Text = 'CENM Scan - Quản lý upload hồ sơ'
     $versionFile = Join-Path $PSScriptRoot 'VERSION'
     if (Test-Path -LiteralPath $versionFile) { $form.Text = 'CENM Scan v' + [IO.File]::ReadAllText($versionFile).Trim() + ' - Quản lý upload hồ sơ' }
+    if($editionTitle){$form.Text+=' - '+$editionTitle}
     $form.Font = New-Object Drawing.Font('Segoe UI',11)
     $form.AutoScaleMode = 'Dpi'
     $form.AutoScaleDimensions = New-Object Drawing.SizeF(96,96)
@@ -38,13 +49,14 @@
     $null = $header.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',46)))
     $null = $header.RowStyles.Add((New-Object Windows.Forms.RowStyle('Percent',100)))
     $title = New-Object Windows.Forms.Label
-    $title.Text = 'Upload hồ sơ CENM'
+    $title.Text = if($editionTitle){'Upload hồ sơ CENM — '+$editionTitle}else{'Upload hồ sơ CENM'}
     $title.Font = New-Object Drawing.Font('Segoe UI',22,[Drawing.FontStyle]::Bold)
     $title.Dock = 'Fill'
     $subtitle = New-Object Windows.Forms.Label
-    $subtitle.Text = 'Chọn nhiều thùng và theo dõi số PDF đã upload ngay trong danh sách.'
+    $subtitle.Text = if($editionMessage){$editionMessage}else{'Chọn nhiều thùng và theo dõi số PDF đã upload ngay trong danh sách.'}
     $subtitle.Dock = 'Fill'
     $subtitle.ForeColor = [Drawing.Color]::FromArgb(100,116,139)
+    if($editionMessage){$subtitle.ForeColor=[Drawing.Color]::FromArgb(190,24,93);$subtitle.Font=New-Object Drawing.Font('Segoe UI',11,[Drawing.FontStyle]::Bold)}
     $header.Controls.Add($title,0,0)
     $header.Controls.Add($subtitle,0,1)
     $historyButton = New-Object Windows.Forms.Button
@@ -102,20 +114,23 @@
     $listTitle.Font = New-Object Drawing.Font('Segoe UI',14,[Drawing.FontStyle]::Bold)
     $listTitle.SetBounds(0,17,300,30)
     $hint = New-Object Windows.Forms.Label
-    $hint.Text = 'Bấm vào một dòng để chọn thư mục và nhập số thùng. Chạy từ trên xuống.'
+    $hint.Text = 'Một tài khoản chỉ có một phiên; các thùng sẽ tự chạy lần lượt.'
     $hint.ForeColor = [Drawing.Color]::FromArgb(100,116,139)
-    $hint.SetBounds(0,51,1000,28)
+    $hint.SetBounds(0,51,600,28)
     $add = New-Object Windows.Forms.Button
     $add.Text = '+ Thêm dòng'
     $add.Size = New-Object Drawing.Size(145,40)
+    $bulk = New-Object Windows.Forms.Button
+    $bulk.Text = 'Chọn nhiều thùng'
+    $bulk.Size = New-Object Drawing.Size(180,40)
     $remove = New-Object Windows.Forms.Button
     $remove.Text = 'Bỏ dòng đã chọn'
     $remove.Size = New-Object Drawing.Size(170,40)
     $actions = New-Object Windows.Forms.FlowLayoutPanel
     $actions.Dock = 'Right'
-    $actions.Width = 335
+    $actions.Width = 525
     $actions.Padding = New-Object Windows.Forms.Padding(0,12,0,0)
-    $actions.Controls.AddRange(@($add,$remove))
+    $actions.Controls.AddRange(@($bulk,$add,$remove))
     $toolbar.Controls.AddRange(@($listTitle,$hint,$actions))
     $layout.Controls.Add($toolbar,0,2)
     $grid = New-Object Windows.Forms.DataGridView
@@ -167,7 +182,16 @@
     $viewColumn.UseColumnTextForButtonValue = $false
     $viewColumn.MinimumWidth = 135
     $viewColumn.FillWeight = 65
+    $viewColumn.CellTemplate = New-Object CenmRowButtonCell
     $null = $grid.Columns.Add($viewColumn)
+    $startColumn=New-Object Windows.Forms.DataGridViewButtonColumn
+    $startColumn.Name='Start';$startColumn.HeaderText='Thao tác';$startColumn.MinimumWidth=145;$startColumn.FillWeight=70
+    $startColumn.CellTemplate=New-Object CenmRowButtonCell
+    $null=$grid.Columns.Add($startColumn)
+    $cancelColumn=New-Object Windows.Forms.DataGridViewButtonColumn
+    $cancelColumn.Name='Cancel';$cancelColumn.HeaderText='Hủy';$cancelColumn.MinimumWidth=90;$cancelColumn.FillWeight=45
+    $cancelColumn.CellTemplate=New-Object CenmRowButtonCell
+    $null=$grid.Columns.Add($cancelColumn)
     $grid.AutoSizeColumnsMode = 'Fill'
     foreach ($column in $grid.Columns) { $column.SortMode = 'NotSortable' }
     1..10 | ForEach-Object { $null = $grid.Rows.Add('','Bấm để chọn thư mục...','Chưa chọn','—','Xem Chrome') }
@@ -175,41 +199,33 @@
     $footer = New-Object Windows.Forms.TableLayoutPanel
     $footer.Dock = 'Fill'
     $footer.Margin = New-Object Windows.Forms.Padding(0,16,0,0)
-    $footer.ColumnCount = 2
+    $footer.ColumnCount = 1
     $footer.RowCount = 1
     $null = $footer.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('Percent',100)))
-    $null = $footer.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('Absolute',220)))
-    $start = New-Object Windows.Forms.Button
-    $start.Text = 'Bắt đầu'
-    $start.Dock = 'Top'
-    $start.Height = 56
-    $start.Margin = New-Object Windows.Forms.Padding(16,0,0,0)
-    $start.Font = New-Object Drawing.Font('Segoe UI',12,[Drawing.FontStyle]::Bold)
-    $start.BackColor = [Drawing.Color]::FromArgb(37,99,235)
-    $start.ForeColor = [Drawing.Color]::White
-    $start.FlatStyle = 'Flat'
-    $start.FlatAppearance.BorderSize = 0
-    $footer.Controls.Add($start,1,0)
+    $note=New-Object Windows.Forms.Label;$note.Text=if($editionSlug -eq 'Kiet'){'Kiệt đang trực máy — giao nhiều thùng, Kiệt làm lần lượt nha!'}else{'Một Chrome giữ token tại một thời điểm; các thùng đã chọn sẽ chờ và chạy tuần tự.'};$note.Dock='Fill';$footer.Controls.Add($note,0,0)
+    if($editionSlug -eq 'Kiet'){$note.ForeColor=[Drawing.Color]::FromArgb(190,24,93);$note.Font=New-Object Drawing.Font('Segoe UI',11,[Drawing.FontStyle]::Bold)}
     $layout.Controls.Add($footer,0,4)
-    foreach ($button in @($add,$remove,$historyButton)) {
+    foreach ($button in @($bulk,$add,$remove,$historyButton)) {
         $button.FlatStyle = 'Flat'
         $button.FlatAppearance.BorderColor = [Drawing.Color]::FromArgb(203,213,225)
         $button.BackColor = [Drawing.Color]::White
         $button.Cursor = 'Hand'
     }
-    $start.Cursor = 'Hand'
     $grid.Add_CellFormatting({
         param($sender,$e)
         if ($e.ColumnIndex -eq 2 -and $null -ne $e.Value) {
             $e.CellStyle.ForeColor = switch ([string]$e.Value) {
                 'Hoàn tất' { [Drawing.Color]::FromArgb(21,128,61) }
+                'Hoàn thành' { [Drawing.Color]::FromArgb(21,128,61) }
                 'Lỗi' { [Drawing.Color]::FromArgb(185,28,28) }
                 'Đang xử lý' { [Drawing.Color]::FromArgb(29,78,216) }
                 default { [Drawing.Color]::FromArgb(100,116,139) }
             }
         }
     })
-    $state = @{ Process = $null; Rows = @(); RunPath = $null; StatusPath = $null; Browsers = @{}; ErrorInfo = $null; ErrorKey = $null; LastMessage = '' }
+    $state = @{ Runs=[Collections.Generic.List[object]]::new();Pending=[Collections.Generic.Queue[object]]::new();Browsers=@{};WatchRoots=@{};LastWatchScan=[datetime]::MinValue;ErrorInfo=$null;ErrorKey=$null;Polling=$false }
+    $refreshStarts={Update-CenmStartCells $grid $user.Text $pass.Text ($state.Runs.Count -gt 0)}
+    $user.Add_TextChanged($refreshStarts);$pass.Add_TextChanged($refreshStarts)
     $showErrorInfo = {
         param($Info)
         $key = $Info.Message + '|' + $Info.Box + '|' + $Info.File
@@ -225,17 +241,137 @@
         $state.ErrorKey = $null
         & $showErrorInfo (New-CenmErrorInfo -Message (Get-CenmErrorText $Record) -TechnicalDetail $Record.ScriptStackTrace)
     }
-    $add.Add_Click({ $null = $grid.Rows.Add('','Bấm để chọn thư mục...','Chưa chọn','—','Xem Chrome') })
-    $remove.Add_Click({ foreach ($row in @($grid.SelectedRows)) { $grid.Rows.Remove($row) } })
+    $watchRoot = {
+        param([string]$FolderRoot)
+        $fullRoot=[IO.Path]::GetFullPath($FolderRoot).TrimEnd('\')
+        if($state.WatchRoots.ContainsKey($fullRoot)){return}
+        $known=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach($directory in @(Get-ChildItem -LiteralPath $fullRoot -Directory -ErrorAction Stop)){$null=$known.Add([IO.Path]::GetFullPath($directory.FullName))}
+        $state.WatchRoots[$fullRoot]=@{Root=$fullRoot;Known=$known;Candidates=@{};LastErrorAt=[datetime]::MinValue}
+        $note.Text=if($editionSlug -eq 'Kiet'){'Kiệt đang canh thư mục; có THÙNG mới Kiệt tự xếp hàng nha!'}else{'Đang theo dõi thư mục cha; THÙNG mới sẽ tự vào hàng chờ.'}
+    }
+    $addBoxes = {
+        param([string]$FolderRoot,[string]$Selection)
+        $numbers=@(ConvertFrom-CenmBoxSelection -Text $Selection)
+        $existing=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach($existingRow in $grid.Rows){if($existingRow.Tag){$null=$existing.Add([IO.Path]::GetFullPath([string]$existingRow.Tag.Path))}}
+        $prepared=[Collections.Generic.List[object]]::new()
+        foreach($number in $numbers){
+            $box=Get-CenmBox -SoThung $number -RootPath $FolderRoot
+            $fullPath=[IO.Path]::GetFullPath([string]$box.Path)
+            if(-not $existing.Add($fullPath)){throw "THÙNG $number đã có trong danh sách."}
+            $files=@(Get-CenmScanFiles -Folder $box.Path)
+            $null=Get-CenmFileIndex -Files $files
+            $prepared.Add([pscustomobject]@{Box=$box;Files=$files})
+        }
+        $targets=[Collections.Generic.List[object]]::new()
+        foreach($candidate in $grid.Rows){
+            if(-not $candidate.Tag -and [string]$candidate.Cells['Status'].Value -notin @('Đang xử lý','Đang chờ','Đang hoàn tất','Đang hủy')){$targets.Add($candidate)}
+        }
+        while($targets.Count -lt $prepared.Count){
+            $index=$grid.Rows.Add('','Bấm để chọn thư mục...','Chưa chọn','—','Xem Chrome')
+            $targets.Add($grid.Rows[$index])
+        }
+        for($index=0;$index -lt $prepared.Count;$index++){
+            $item=$prepared[$index];$row=$targets[$index]
+            $row.Tag=$item.Box
+            $row.Cells['Number'].Value=$item.Box.SoThung
+            $row.Cells['Folder'].Value=$item.Box.Path
+            $row.Cells['Status'].Value='Sẵn sàng';$row.Cells['Status'].Tag=$null;$row.Cells['Status'].ToolTipText=''
+            $row.Cells['Uploaded'].Tag=$item.Files.Count;$row.Cells['Uploaded'].Value='0 / '+$item.Files.Count
+            $row.Cells['Browser'].Tag=$null;$row.Cells['Browser'].Value='Xem Chrome'
+            $row.DefaultCellStyle.BackColor=[Drawing.Color]::Empty
+        }
+        & $refreshStarts
+        & $watchRoot $FolderRoot
+        return $prepared.Count
+    }
+    $scanWatchedRoots = {
+        param([switch]$Force)
+        $now=[datetime]::UtcNow
+        if(-not $Force -and ($now-$state.LastWatchScan).TotalSeconds -lt 3){return}
+        $state.LastWatchScan=$now
+        foreach($watch in @($state.WatchRoots.Values)){
+            try{$directories=@(Get-ChildItem -LiteralPath $watch.Root -Directory -ErrorAction Stop)}
+            catch{if(($now-$watch.LastErrorAt).TotalSeconds -ge 30){Write-CenmLog 'WATCH_ROOT_UNAVAILABLE' @{Root=$watch.Root;Error=(Get-CenmErrorText $_)};$watch.LastErrorAt=$now};continue}
+            foreach($directory in $directories){
+                $path=[IO.Path]::GetFullPath($directory.FullName)
+                if(-not $watch.Known.Add($path)){continue}
+                $plain=($directory.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}','')
+                if($plain -match '^THUNG\s+0*(\d+)(?=\s|[-_(]|$)'){$number=([string]$Matches[1]).TrimStart('0')}
+                else{continue}
+                if(-not $number){$number='0'}
+                $watch.Candidates[$path]=@{Path=$path;Number=$number;LastSignature='';LastChanged=$now;LastAttempt=[datetime]::MinValue;LastError=''}
+                Write-CenmLog 'WATCH_NEW_BOX_DETECTED' @{Root=$watch.Root;Path=$path;Number=$number}
+            }
+            foreach($path in @($watch.Candidates.Keys)){
+                $candidate=$watch.Candidates[$path]
+                if(-not [IO.Directory]::Exists($path)){$watch.Candidates.Remove($path);continue}
+                try{
+                    $pdfs=@(Get-ChildItem -LiteralPath $path -File -ErrorAction Stop|Where-Object{$_.Extension -ieq '.pdf'}|Sort-Object Name)
+                    $signature=($pdfs.Count.ToString()+'|'+(($pdfs|ForEach-Object{$_.Name+'|'+$_.Length+'|'+$_.LastWriteTimeUtc.Ticks}) -join ';'))
+                }catch{continue}
+                if($candidate.LastSignature -ne $signature){$candidate.LastSignature=$signature;$candidate.LastChanged=$now;$candidate.LastError='';continue}
+                if($pdfs.Count -eq 0 -or ($now-$candidate.LastChanged).TotalSeconds -lt 10){continue}
+                if($candidate.LastError -and ($now-$candidate.LastAttempt).TotalSeconds -lt 30){continue}
+                $candidate.LastAttempt=$now
+                try{
+                    $null=& $addBoxes $watch.Root $candidate.Number
+                    $row=@($grid.Rows|Where-Object{$_.Tag -and [IO.Path]::GetFullPath([string]$_.Tag.Path) -eq $path})|Select-Object -First 1
+                    if(-not $row){throw "Đã phát hiện THÙNG $($candidate.Number) nhưng chưa tạo được dòng."}
+                    $row.Cells['Number'].Tag='auto-queue'
+                    $watch.Candidates.Remove($path)
+                    Write-CenmLog 'WATCH_NEW_BOX_READY' @{Root=$watch.Root;Path=$path;Number=$candidate.Number;Files=$pdfs.Count}
+                }catch{
+                    $candidate.LastError=Get-CenmErrorText $_
+                    Write-CenmLog 'WATCH_NEW_BOX_WAITING' @{Root=$watch.Root;Path=$path;Number=$candidate.Number;Error=$candidate.LastError}
+                }
+            }
+        }
+        foreach($row in $grid.Rows){
+            if($row.Cells['Number'].Tag -eq 'auto-queue' -and (Test-CenmClientRowReady $row $user.Text $pass.Text)){
+                $row.Cells['Number'].Tag=$null
+                & $startRow $row
+            }
+        }
+    }
+    $bulk.Add_Click({
+        $picker=New-Object Windows.Forms.FolderBrowserDialog
+        $picker.Description='Chọn thư mục cha đang chứa nhiều thư mục THÙNG'
+        try{
+            if($picker.ShowDialog($form) -ne 'OK'){return}
+            $folder=Get-Item -LiteralPath $picker.SelectedPath
+            $folderRoot=$folder.FullName
+            $plain=$folder.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}',''
+            if($plain -match '^THUNG\s+\d+'){$folderRoot=$folder.Parent.FullName}
+            $selection=[Microsoft.VisualBasic.Interaction]::InputBox('Nhập nhiều số thùng. Có thể dùng dấu phẩy hoặc khoảng, ví dụ: 37, 40, 42-45','Chọn nhiều thùng','')
+            if([string]::IsNullOrWhiteSpace($selection)){return}
+            $null=& $addBoxes $folderRoot $selection
+        }catch{& $showClientError $_}
+        finally{$picker.Dispose()}
+    })
+    $add.Add_Click({ $null = $grid.Rows.Add('','Bấm để chọn thư mục...','Chưa chọn','—','Xem Chrome');& $refreshStarts })
+    $remove.Add_Click({
+        foreach ($row in @($grid.SelectedRows)) {
+            if ([string]$row.Cells['Status'].Value -in @('Đang xử lý','Đang chờ','Đang hoàn tất','Đang hủy')) { continue }
+            $grid.Rows.Remove($row)
+        }
+    })
     $grid.Add_CellClick({
         param($sender,$eventArgs)
         if ($eventArgs.RowIndex -lt 0) { return }
         $row = $grid.Rows[$eventArgs.RowIndex]
+        if($eventArgs.ColumnIndex -eq $grid.Columns['Cancel'].Index){if($row.Cells['Cancel'].Enabled){& $cancelRow $row};return}
+        if($eventArgs.ColumnIndex -eq $grid.Columns['Start'].Index){
+            if($row.Cells['Start'].Enabled -and (Test-CenmClientRowReady $row $user.Text $pass.Text)){& $startRow $row}
+            return
+        }
         if ($eventArgs.ColumnIndex -eq 2 -and $row.Cells[2].Tag) {
             Show-CenmErrorDialog -Owner $form -Info $row.Cells[2].Tag -Simple
             return
         }
         if ($eventArgs.ColumnIndex -eq $grid.Columns['Browser'].Index) {
+            if (-not $row.Cells['Browser'].Enabled) { return }
             $browser = $row.Cells['Browser'].Tag
             if (-not $browser) { $null = [Windows.Forms.MessageBox]::Show($form,'Chrome sẽ sẵn sàng khi bắt đầu xử lý dòng này.','CENM','OK','Information'); return }
             $show = -not $browser.Visible
@@ -245,7 +381,9 @@
             } else { $null = [Windows.Forms.MessageBox]::Show($form,'Cửa sổ Chrome của dòng này đã đóng.','CENM','OK','Information') }
             return
         }
-        if ($state.Process) { return }
+        # Rows already submitted to the running queue are immutable. Newly added
+        # rows remain available for folder selection while that queue is running.
+        if ([string]$row.Cells['Status'].Value -in @('Đang xử lý','Đang chờ','Đang hoàn tất','Đang hủy')) { return }
         $picker = New-Object Windows.Forms.FolderBrowserDialog
         $picker.Description = 'Chọn thư mục chứa các THÙNG, hoặc chọn trực tiếp một THÙNG'
         try {
@@ -258,6 +396,8 @@
             $number = [Microsoft.VisualBasic.Interaction]::InputBox('Nhập số thùng trong thư mục vừa chọn:','Số thùng',$defaultNumber)
             if (-not $number) { return }
             $box = Get-CenmBox -SoThung $number -RootPath $folderRoot
+            $files=@(Get-CenmScanFiles -Folder $box.Path)
+            $null=Get-CenmFileIndex -Files $files
             $row.Tag = $box
             $row.Cells[0].Value = $number
             $row.Cells[1].Value = $box.Path
@@ -265,110 +405,11 @@
             $row.Cells[2].Tag = $null
             $row.Cells[2].ToolTipText = ''
             $row.DefaultCellStyle.BackColor = [Drawing.Color]::Empty
-            $row.Cells['Uploaded'].Value = '0 / ' + @(Get-ChildItem -LiteralPath $box.Path -File | Where-Object { $_.Extension -ieq '.pdf' }).Count
+            $row.Cells['Uploaded'].Tag=$files.Count
+            $row.Cells['Uploaded'].Value='0 / '+$files.Count
+            & $refreshStarts
         } catch { & $showClientError $_ }
         finally { $picker.Dispose() }
     })
-    $start.Add_Click({
-        try {
-            $rows = @($grid.Rows | Where-Object { $null -ne $_.Tag })
-            if (-not $rows.Count) { throw 'Hãy chọn ít nhất một thùng.' }
-            if (-not $user.Text.Trim() -or -not $pass.Text) { throw 'Hãy nhập tài khoản và mật khẩu.' }
-            $paths = @($rows | ForEach-Object { $_.Tag.Path })
-            if (@($paths | Select-Object -Unique).Count -ne $paths.Count) { throw 'Có thùng bị chọn trùng. Hãy bỏ dòng trùng.' }
-            $credential = New-Object Management.Automation.PSCredential($user.Text.Trim(),(ConvertTo-SecureString $pass.Text -AsPlainText -Force))
-            if ($remember.Checked) { $credential | Export-Clixml -LiteralPath $savedPath }
-            elseif (Test-Path -LiteralPath $savedPath) { Remove-Item -LiteralPath $savedPath }
-            $state.RunPath = Join-Path $root ('queue-' + [guid]::NewGuid().ToString('N'))
-            $null = New-Item -ItemType Directory -Path $state.RunPath
-            $queue = Join-Path $state.RunPath 'queue.xml'
-            $login = Join-Path $state.RunPath 'login.xml'
-            $state.StatusPath = Join-Path $state.RunPath 'status.json'
-            @($rows | ForEach-Object { $_.Tag }) | Export-Clixml -LiteralPath $queue
-            $credential | Export-Clixml -LiteralPath $login
-            $credential = $null
-            $entry = Join-Path $PSScriptRoot 'click_login.ps1'
-            $arguments = '-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "{0}" -QueuePath "{1}" -CredentialPath "{2}" -StatusPath "{3}"' -f $entry,$queue,$login,$state.StatusPath
-            $state.Process = Start-Process -FilePath "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList $arguments -WindowStyle Hidden -PassThru
-            $state.Rows = $rows
-            foreach ($row in $rows) {
-                $previousBrowser = $row.Cells['Browser'].Tag
-                if ($previousBrowser) { $previousBrowser.Visible = $true; $null = Set-CenmChromeVisible -Browser $previousBrowser -Visible $true }
-                $row.Cells['Browser'].Tag = $null
-                $row.Cells['Browser'].Value = 'Xem Chrome'
-                $row.Cells[2].Value = 'Đang chờ'
-                $row.Cells[2].Tag = $null
-                $row.Cells[2].ToolTipText = ''
-                $row.DefaultCellStyle.BackColor = [Drawing.Color]::Empty
-                $row.Cells['Uploaded'].Value = '0 / ' + @(Get-ChildItem -LiteralPath $row.Tag.Path -File | Where-Object { $_.Extension -ieq '.pdf' }).Count
-            }
-            foreach ($control in @($add,$remove,$start,$user,$pass,$remember)) { $control.Enabled = $false }
-            $state.ErrorInfo = $null
-            $state.ErrorKey = $null
-            $state.LastMessage = ''
-        } catch { & $showClientError $_ }
-    })
-    $timer = New-Object Windows.Forms.Timer
-    $timer.Interval = 500
-    $timer.Add_Tick({
-        foreach ($browser in @($state.Browsers.Values)) {
-            if (-not $browser.Visible) { $null = Set-CenmChromeVisible -Browser $browser -Visible $false }
-        }
-        if (-not $state.Process) { return }
-        try {
-            $pendingErrorInfo = $null
-            if (Test-Path -LiteralPath $state.StatusPath) {
-                $progress = Get-Content -LiteralPath $state.StatusPath -Raw -Encoding UTF8 | ConvertFrom-Json
-                if ($progress.State -eq 'failed') {
-                    $info = $progress.ErrorInfo
-                    if (-not $info) { $info = New-CenmErrorInfo -Message $progress.Message }
-                    $pendingErrorInfo = $info
-                    if ($progress.Index -ge 0 -and $progress.Index -lt $state.Rows.Count) {
-                        $state.Rows[$progress.Index].Cells[2].Tag = $info
-                        $state.Rows[$progress.Index].Cells[2].ToolTipText = $info.Message
-                        $state.Rows[$progress.Index].DefaultCellStyle.BackColor = [Drawing.Color]::FromArgb(254,242,242)
-                    }
-                }
-                $state.LastMessage = $progress.Message
-                for ($i=0; $i -lt $state.Rows.Count; $i++) {
-                    if ($progress.Browsers) {
-                        $browserInfo = $progress.Browsers.PSObject.Properties[[string]$i]
-                        if ($null -ne $browserInfo) {
-                            $browserKey = '{0}:{1}' -f $browserInfo.Value.ProcessId,$browserInfo.Value.StartedAt
-                            if (-not $state.Browsers.ContainsKey($browserKey)) {
-                                $state.Browsers[$browserKey] = @{ ProcessId = $browserInfo.Value.ProcessId; StartedAt = $browserInfo.Value.StartedAt; Visible = $false }
-                                $null = Set-CenmChromeVisible -Browser $state.Browsers[$browserKey] -Visible $false
-                            }
-                            $state.Rows[$i].Cells['Browser'].Tag = $state.Browsers[$browserKey]
-                        }
-                    }
-                    if ($progress.Uploads) {
-                        $counts = $progress.Uploads.PSObject.Properties[[string]$i]
-                        if ($null -ne $counts) { $state.Rows[$i].Cells['Uploaded'].Value = '{0} / {1}' -f $counts.Value.Uploaded,$counts.Value.Total }
-                    }
-                    if ($i -lt $progress.Index) { $state.Rows[$i].Cells[2].Value = 'Hoàn tất' }
-                    elseif ($i -eq $progress.Index) { $state.Rows[$i].Cells[2].Value = switch ($progress.State) { 'failed' { 'Lỗi' }; 'box-completed' { 'Hoàn tất' }; default { 'Đang xử lý' } } }
-                }
-            }
-            if ($pendingErrorInfo) { & $showErrorInfo $pendingErrorInfo }
-            if ($state.Process.HasExited) {
-                if ($state.Process.ExitCode -ne 0 -and -not $state.ErrorInfo) {
-                    & $showErrorInfo (New-CenmErrorInfo -Message ('Tiến trình đã dừng bất thường. ' + $state.LastMessage))
-                }
-                $state.Process.Dispose()
-                $state.Process = $null
-                Remove-Item -LiteralPath (Join-Path $state.RunPath 'login.xml') -Force -ErrorAction SilentlyContinue
-                foreach ($control in @($add,$remove,$start,$user,$pass,$remember)) { $control.Enabled = $true }
-            }
-        } catch { & $showErrorInfo (New-CenmErrorInfo -Message (Get-CenmErrorText $_)) }
-    })
-    $form.Add_FormClosing({ param($sender,$eventArgs)
-        if ($state.Process -and -not $state.Process.HasExited) { $eventArgs.Cancel = $true; $null = [Windows.Forms.MessageBox]::Show($form,'Đang xử lý. Hãy đợi hoàn tất trước khi đóng client.','CENM','OK','Information') }
-        else {
-            # Do not leave invisible browser windows stranded after the client closes.
-            foreach ($browser in @($state.Browsers.Values)) { $null = Set-CenmChromeVisible -Browser $browser -Visible $true }
-        }
-    })
-    $timer.Start()
-    try { $null = $form.ShowDialog() } finally { $timer.Stop(); $timer.Dispose(); $form.Dispose() }
+    . (Join-Path $PSScriptRoot 'cenm_client_jobs.ps1')
 }

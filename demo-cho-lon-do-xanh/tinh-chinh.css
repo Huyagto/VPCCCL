@@ -1,0 +1,31 @@
+﻿/* Editorial treatment for the Chợ Lớn review version. */
+:root{--navy:#13273d;--ink:#182c43;--paper:#fbf9f4;--gold:#ecca8e;--line:#dad8ce}
+.wrap{width:min(1210px,calc(100% - 5rem))}
+.top{background:#13273d}
+.bar{min-height:86px}
+nav a{padding-block:.5rem}
+.hero{color:var(--ink);background:linear-gradient(90deg,#f1ede2 0 75%,#e9e4d7 75%)}
+.hero-grid{grid-template-columns:minmax(0, .85fr) minmax(0,1.25fr);gap:clamp(1.5rem,4vw,4.5rem);padding-block:3.6rem}
+.hero .label{color:#762f2d;border-left:2px solid #762f2d;padding-left:.75rem;letter-spacing:.11em}
+h1{font-size:clamp(3rem,6.1vw,6.25rem);line-height:1.05;margin:.8rem 0 1.1rem}
+h1 em{color:#762f2d;font-style:normal}
+.hero p:not(.label){color:#43515b}
+.hero figure,.team-photo{margin:0}
+.hero img{border-radius:2px;border:0;min-height:0;height:auto;max-height:none;aspect-ratio:1.52;object-fit:cover;object-position:56% center}
+.hero figcaption,.team-photo figcaption{font-size:.83rem;color:#45555f;margin-top:.7rem}
+.hero .gold{background:var(--navy);color:white}.hero .gold:hover{background:#274359}
+.hero .ghost{border-color:#8d979b;color:var(--navy)}.hero .ghost:hover{border-color:#762f2d;color:#762f2d}
+.alert{display:grid;grid-template-columns:auto 1fr auto;gap:1.2rem;min-height:76px}.alert strong{background:#f2eadc;padding:.48rem .7rem;color:#762f2d}.alert a{font-weight:600}
+.section{padding-block:3.75rem}
+.service-intro{color:#51616b;margin:.65rem 0 1.4rem}
+.services{grid-template-columns:repeat(4,minmax(0,1fr));border:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.services article{padding:1.35rem}.services article:first-child{grid-column:1/-1;background:#eae6db}.services article:first-child h3{font-family:"Noto Serif",Georgia,serif;font-size:1.6rem}
+.services article:first-child ul{columns:2;max-width:48rem;column-gap:2.5rem}.services li{break-inside:avoid}
+.services:has(article[hidden]){grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
+.about{background:#eae6dc}.about .split{align-items:center;grid-template-columns:1fr 1fr;gap:clamp(1.2rem,4vw,4rem)}.team-photo img{width:100%;display:block;aspect-ratio:16/9;object-fit:cover}
+.news-grid{grid-template-columns:1.12fr .88fr;gap:clamp(1.5rem,4vw,4rem)}
+.feature{align-self:start;background:#ece7db}.feature div{padding:1.45rem}.feature h3{font:600 clamp(1.35rem,2.4vw,2rem)/1.25 "Noto Serif",Georgia,serif}.faq details:first-child{border-top:1px solid var(--line)}
+.jobs{border-left:3px solid #762f2d;background:#eee8dc}
+@media(max-width:900px){.wrap{width:calc(100% - 3rem)}.services{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:730px){.wrap{width:calc(100% - 2rem)}.bar{min-height:69px}.hero{background:#f1ede2}.hero-grid,.about .split,.news-grid{grid-template-columns:1fr}.hero-grid{padding-block:1.9rem}.hero img{aspect-ratio:16/10}.section{padding-block:2.5rem}.alert{grid-template-columns:auto 1fr;gap:.45rem .75rem}.alert a{grid-column:2;justify-self:start}.services article{padding:1.05rem}}
+@media(max-width:425px){.services{grid-template-columns:1fr}.services article:first-child ul{columns:1}.alert strong{padding:.35rem .43rem}}

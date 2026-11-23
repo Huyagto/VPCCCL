@@ -1,0 +1,9 @@
+CENMScan v1.1.18-Kiet verification - 2026-11-23
+
+SHA256:
+180DC9CC5BA30CA1BCD36DECBD5C6B78769E7692F0FB0E952129751D8622ED10  CENMScan-v1.1.18-Kiet.exe
+
+- File version is 1.1.18; product version is 1.1.18-Kiet.
+- Packaged PowerShell resources match the tested source byte-for-byte.
+- Uses the same stable-folder monitoring, automatic queue and safety logic as standard v1.1.18.
+- Includes only the Kiet status-message edition resource.

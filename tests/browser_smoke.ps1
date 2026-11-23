@@ -8,6 +8,7 @@ $testRoot=Join-Path $PSScriptRoot 'browser-results'
 New-Item -ItemType Directory -Path $testRoot -Force|Out-Null
 Initialize-CenmRuntime -Root $testRoot
 function Show-CenmConnectionRetry {param($Number,$Stage) throw 'Unexpected recovery prompt during browser test'}
+function Switch-CenmDossierWindow {param($SessionId,$WaitSeconds)}
 $driver=Get-ChildItem (Join-Path $root '.cenm-driver') -Recurse -Filter chromedriver.exe|Select-Object -First 1
 $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
 $listener.Start();$port=$listener.LocalEndpoint.Port;$listener.Stop()
@@ -28,14 +29,24 @@ try{
  $pdfDirectory=Join-Path $testRoot 'pdf'
  New-Item -ItemType Directory -Path $pdfDirectory -Force|Out-Null
  foreach($name in @('0014-007414-2023-VB.pdf','0014-007415-2023-VB.pdf')){[IO.File]::WriteAllText((Join-Path $pdfDirectory $name),'%PDF-1.4 offline test only')}
- Invoke-CenmSequentialFiles -SessionId $sessionId -Folder $pdfDirectory
+ Invoke-CenmSequentialFiles -SessionId $sessionId -Folder $pdfDirectory -NgayBatDau '22/09/2023' -NgayKetThuc '22/09/2023'
+ # Force one duplicate-send attempt to exercise the safety fallback. The code
+ # must click "Không đồng ý", keep the existing file and return without hanging.
+ $null=Set-CenmListPage -SessionId $sessionId -Page 1
+ Select-CenmDossierRow -SessionId $sessionId -RowId '103' -ForceReload
+ Click-CenmNotarizationTab -SessionId $sessionId
+ Set-CenmAttachmentName -SessionId $sessionId -RowId '103' -FilePath (Join-Path $pdfDirectory '0014-007415-2023-VB.pdf')
+ $duplicateResult=Send-CenmDossierFile -SessionId $sessionId -RowId '103' -FilePath (Join-Path $pdfDirectory '0014-007415-2023-VB.pdf') -ExpectedSoCC '7415' -WaitSeconds 5
+ if(-not $duplicateResult.DuplicateDeclined){throw 'Overwrite warning was not declined automatically'}
+ $existing=Get-CenmAttachmentVerification -SessionId $sessionId -RowId '103' -FilePath (Join-Path $pdfDirectory '0014-007415-2023-VB.pdf')
+ if(-not $existing.ok){throw 'Existing file was lost after declining overwrite'}
  $stats=Invoke-WebDriver POST "/session/$sessionId/execute/sync" @{script='return window.stats;';args=@()}
- if($stats.uploads -ne 2 -or $stats.deletes -ne 1){throw ('Wrong operation counts: '+($stats|ConvertTo-Json -Compress))}
+ if($stats.uploads -ne 1 -or $stats.deletes -ne 1){throw ('Existing correct file was uploaded again or operation counts are wrong: '+($stats|ConvertTo-Json -Compress))}
  foreach($pair in $stats.pairs){
   if($pair.file -notmatch ('-'+$pair.cc+'-') -or $pair.name.EndsWith('.pdf') -or $pair.type -ne 'VB'){throw 'Wrong CC/name/type pair'}
  }
  $stats|ConvertTo-Json -Depth 5|Set-Content (Join-Path $testRoot 'summary.json') -Encoding UTF8
- 'PASS: actual headless Chrome, 2 pages, CC matching, wrong-file deletion, file inputs, VB selection, callbacks, and complete second-pass verification. Local fixture only.'
+ 'PASS: actual headless Chrome, automatic next-day search for unmatched PDF, date-aware verification, existing-file skip, overwrite decline, wrong-file deletion and callback. Local fixture only.'
 }finally{
  if($sessionId){try{$null=Invoke-WebDriver DELETE "/session/$sessionId"}catch{}}
  if(-not $process.HasExited){Stop-Process -Id $process.Id}

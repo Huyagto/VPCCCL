@@ -9,6 +9,7 @@
     }
     if ($env:CENM_DATA_DIR) { $Root = $env:CENM_DATA_DIR }
     $directory = Join-Path $Root 'logs'
+    if($env:CENM_LOG_DIR){$directory=$env:CENM_LOG_DIR}
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
     $script:CenmLogPath = Join-Path $directory ('run-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.jsonl')
     $script:CenmContext = @{}
@@ -34,6 +35,44 @@ function Get-CenmErrorText {
     return [string]$Record.Exception.Message
 }
 
+function Enter-CenmUploadRowLock {
+    param([string]$RowId,[int]$WaitSeconds=180)
+    if(-not $env:CENM_SHARED_ROW_LOCK_DIR){return $null}
+    $null=New-Item -ItemType Directory -Path $env:CENM_SHARED_ROW_LOCK_DIR -Force
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try{$key=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($RowId))).Replace('-','')}finally{$sha.Dispose()}
+    $path=Join-Path $env:CENM_SHARED_ROW_LOCK_DIR ($key+'.lock')
+    $deadline=[datetime]::UtcNow.AddSeconds($WaitSeconds)
+    while($true){
+        Assert-CenmNotCancelled
+        try{return [IO.File]::Open($path,'OpenOrCreate','ReadWrite','None')}
+        catch [IO.IOException]{if([datetime]::UtcNow -ge $deadline){throw 'Ho so dang duoc phien khac xu ly. Chua gui file. Hay thu lai sau.'};Start-Sleep -Milliseconds 200}
+    }
+}
+
+function Test-CenmCancelRequested {
+    return ($env:CENM_CANCEL_FILE -and [IO.File]::Exists($env:CENM_CANCEL_FILE))
+}
+
+function New-CenmCancellationError {
+    param([switch]$Unconfirmed)
+    $message=if($Unconfirmed){'Đã dừng theo yêu cầu. Chưa xác nhận được kết quả file cuối; chương trình không gửi lại. Xem Chrome và log trước khi tiếp tục.'}else{'Đã hủy theo yêu cầu. Các file đã lưu được giữ nguyên.'}
+    $exception=[OperationCanceledException]::new($message)
+    $exception.Data['CenmCancelled']=$true;$exception.Data['CenmUnconfirmed']=[bool]$Unconfirmed
+    return $exception
+}
+
+function Test-CenmCancelledRecord {
+    param($Record)
+    $exception=$Record.Exception
+    while($null -ne $exception){if($exception.Data['CenmCancelled']){return $true};$exception=$exception.InnerException}
+    return $false
+}
+
+function Assert-CenmNotCancelled {
+    if(Test-CenmCancelRequested){throw (New-CenmCancellationError -Unconfirmed:([bool]$script:CenmMutationPending))}
+}
+
 function Invoke-CenmReadWithRecovery {
     param([string]$SessionId, [string]$Number, [scriptblock]$Operation)
     $attempt = 0
@@ -44,12 +83,19 @@ function Invoke-CenmReadWithRecovery {
             if (-not (Test-CenmVerificationConnectionError -Record $_)) { throw }
             $attempt++
             Write-CenmLog 'READ_RETRY' @{ Attempt = $attempt; Number = $Number; Error = (Get-CenmErrorText $_) }
-            try { Resolve-CenmVerificationConnection -SessionId $SessionId -Record $_ } catch { $attempt = 3 }
-            if ($attempt -ge 3) {
-                if (-not (Show-CenmConnectionRetry -Number $Number)) { throw 'Da dung theo yeu cau trong khi khoi phuc ket noi.' }
-                $attempt = 0
+            if(Get-Command Set-CenmClientStatus -ErrorAction SilentlyContinue){
+                $statusMessage=if($attempt -lt 6){"Mất kết nối CENM. Đang tự khôi phục lần $attempt..."}else{"CENM vẫn báo lỗi. Chương trình tiếp tục đăng xuất, đăng nhập lại và chờ thử lần $attempt; bấm Hủy nếu muốn dừng."}
+                Set-CenmClientStatus $statusMessage $script:CenmActiveBoxIndex
             }
-            Start-Sleep -Seconds 2
+            try { Resolve-CenmVerificationConnection -SessionId $SessionId -Record $_ }
+            catch { Write-CenmLog 'READ_RECOVERY_FAILED' @{Attempt=$attempt;Number=$Number;Error=(Get-CenmErrorText $_)} }
+            # Connection/server failures are transient and must not fail the box.
+            # Keep retrying with a bounded delay; the row Cancel button remains responsive.
+            $delay=if($attempt -lt 6){[Math]::Min(10,2*$attempt)}else{30}
+            for($waited=0;$waited -lt $delay;$waited++){
+                Assert-CenmNotCancelled
+                Start-Sleep -Seconds 1
+            }
         }
     }
 }
@@ -62,14 +108,15 @@ function Wait-CenmMutationResult {
         try {
             try {
                 $alert = Invoke-WebDriver GET "/session/$SessionId/alert/text"
-                $plain = ($alert.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', '').ToLowerInvariant().Trim()
-                $allowed = ($plain -match 'chua khai bao ket noi') -or
+                $plain = ((($alert.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', '') -replace '[đĐ]', 'd').ToLowerInvariant().Trim())
+                $connectionLost = Test-CenmRecoverableConnectionText -Text $alert
+                $allowed = $connectionLost -or
                     ($Kind -eq 'upload' -and $plain -match 'luu file thanh cong') -or
                     ($Kind -eq 'delete' -and $plain -in @('co xoa khong?', 'co dong y xoa file khong?'))
                 if (-not $allowed) { throw "Trang bao loi: $alert" }
                 Write-CenmLog 'PAGE_NOTICE' @{ Kind = $Kind; Message = $alert }
                 $null = Invoke-WebDriver POST "/session/$SessionId/alert/accept" @{}
-                if ($plain -match 'chua khai bao ket noi') { throw 'CENM_RELOGIN_REQUIRED: chua khai bao ket noi' }
+                if ($connectionLost) { throw "CENM_RELOGIN_REQUIRED: $alert" }
             } catch {
                 if (Test-CenmMissingConnection -Record $_) { throw }
                 if ($_.ErrorDetails.Message -notmatch 'no such alert') { throw }
@@ -77,9 +124,27 @@ function Wait-CenmMutationResult {
             $status = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
                 script = @'
 const kind = arguments[0];
-const connectionNotice = [...document.querySelectorAll('.swal2-popup,.swal-modal,[role="alert"]')].find(el => el.getClientRects().length && /chua khai bao ket noi/i.test((el.textContent || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'')));
+const normalize = text => (text || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').replace(/\s+/g,' ').trim().toLowerCase();
+const notices = [...document.querySelectorAll('.sweet-alert,.swal2-popup,.swal-modal,[role="alert"],[role="alertdialog"]')].filter(el => el.getClientRects().length);
+const connectionNotice = notices.find(el => /chua khai bao ket noi|loi duong truyen|chua dang nhap|vui long dang nhap|dang nhap lai|phien dang nhap.{0,30}(het han|khong hop le)|het phien|not logged in|login required|session expired/i.test(normalize(el.textContent)));
 if (connectionNotice) return {connectionLost: true};
 const state = kind === 'upload' ? window.__cenmUpload : window.__cenmDeleteResult;
+const overwriteNotice = kind === 'upload' && notices.find(el => {
+    const text = normalize(el.textContent);
+    return text.includes('canh bao de file') || (text.includes('upload de vao') && text.includes('co de len file cu khong'));
+});
+if (overwriteNotice) {
+    const buttons = [...overwriteNotice.querySelectorAll('button,input[type="button"],input[type="submit"],a')];
+    const decline = buttons.find(button => normalize(button.textContent || button.value) === 'khong dong y');
+    if (decline) decline.click();
+    if (state) {
+        state.done = true;
+        state.ok = false;
+        state.duplicate = true;
+        state.declined = !!decline;
+    }
+    return state || {done: true, ok: false, duplicate: true, declined: !!decline};
+}
 if (state && state.done && state.ok) {
     const popup = document.querySelector('.swal2-popup');
     if (popup && /luu file thanh cong/.test((popup.textContent || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()))
@@ -89,8 +154,14 @@ return state || {done: false, ok: false};
 '@
                 args = @($Kind)
             }
-            if ($status.connectionLost) { throw 'CENM_RELOGIN_REQUIRED: chua khai bao ket noi' }
+            if ($status.connectionLost) { throw 'CENM_RELOGIN_REQUIRED: mat ket noi hoac chua dang nhap' }
             if ($status.done) {
+                $script:CenmMutationPending=$false
+                if ($status.duplicate) {
+                    Write-CenmLog 'UPLOAD_OVERWRITE_DECLINED' @{ Declined=[bool]$status.declined }
+                    if (-not $status.declined) { throw 'CENM báo file đã tồn tại nhưng không tìm thấy đúng nút Không đồng ý. Chương trình đã dừng và không ghi đè.' }
+                    return [pscustomobject]@{ DuplicateDeclined=$true }
+                }
                 if (-not $status.ok) {
                     Write-CenmLog 'MUTATION_REJECTED' @{ Kind = $Kind }
                     throw "Trang tu choi thao tac $Kind. Khong tu gui lai."
@@ -111,13 +182,14 @@ return state || {done: false, ok: false};
             Write-CenmLog 'MUTATION_WAIT_CONNECTION' @{ Kind = $Kind; Error = (Get-CenmErrorText $_); Attempt = $attempt }
             # Only observe the original request; never resend a delete or upload.
         }
-        if ((Get-Date) -ge $deadline -or $attempt -ge 3) {
+        if ($attempt -ge 3) {
+            Write-CenmLog 'MUTATION_CONNECTION_RECOVERY' @{ Kind = $Kind; Number=$Number }
+            throw "CENM_RELOGIN_REQUIRED: mat ket noi khi cho ket qua $Kind"
+        }
+        if ((Get-Date) -ge $deadline) {
             Write-CenmLog 'MUTATION_UNCONFIRMED' @{ Kind = $Kind }
-            if (-not (Show-CenmConnectionRetry -Number $Number -Stage $Kind)) {
-                throw "Chua xac nhan ket qua $Kind. Da dung, khong tu gui lai. Xem log: $script:CenmLogPath"
-            }
-            $attempt = 0
-            $deadline = (Get-Date).AddSeconds($WaitSeconds)
+            if(Test-CenmCancelRequested){throw (New-CenmCancellationError -Unconfirmed)}
+            throw "Chua xac nhan ket qua $Kind. Da dung an toan, khong tu gui lai. Xem log: $script:CenmLogPath"
         }
         Start-Sleep -Milliseconds 500
     }
