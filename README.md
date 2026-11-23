@@ -1,13 +1,15 @@
-﻿# VPCCCL - CENM Scan
+# VPCCCL - CENM Scan
 
 Ứng dụng Windows chọn nhiều thùng hồ sơ và upload PDF lên CENM theo Số CC.
 
 ## Sử dụng
 
 - Mở bản EXE mới nhất trong `dist`, nhập tài khoản/mật khẩu trên client.
-- Để thêm nhanh, bấm **Chọn nhiều thùng**, chọn thư mục cha một lần rồi nhập `37, 40, 42-45`. Chương trình kiểm tra toàn bộ thư mục/PDF trước khi tạo các dòng; tối đa 200 thùng mỗi lần. Vẫn có thể bấm từng dòng để chọn một thùng.
+- Để thêm nhanh, bấm **Chọn nhiều thùng**, chọn thư mục cha rồi tích vào các thư mục THÙNG muốn thêm. Có nút **Chọn tất cả / Bỏ chọn**; không cần nhập số thùng. Chương trình kiểm tra toàn bộ thư mục/PDF trước khi tạo các dòng; tối đa 200 thùng mỗi lần. Vẫn có thể bấm từng dòng để chọn một thùng.
 - Sau khi chọn nhiều, chương trình tiếp tục theo dõi thư mục cha. Thư mục `THÙNG ...` được tạo hoặc đổi tên mới sẽ được phát hiện; app chờ PDF ổn định khoảng 10 giây rồi tự thêm và tự xếp hàng. Các thư mục đã tồn tại trước lúc bật theo dõi không bị tự thêm ngoài danh sách đã chọn.
 - Sau khi chọn, bấm **Bắt đầu** riêng tại dòng muốn chạy hoặc bấm **Xếp hàng** các dòng còn lại.
+- Trạng thái hiển thị ngay trong cột **Thao tác**; rê chuột để xem chi tiết.
+- Cột **STT** đánh số các dòng. Tích cột **Chọn**, rồi bấm **Bắt đầu đã chọn** để xếp hàng nhiều thùng hoặc **Hủy đã chọn** để hủy nhiều thùng đang chạy/đang chờ. Có nút **Chọn tất cả / Bỏ chọn**; thùng không được tích giữ nguyên trạng thái. Các thùng vẫn chạy tuần tự theo thứ tự danh sách.
 - Nút xám khi chưa có đủ tài khoản, mật khẩu, thư mục và PDF hợp lệ. Khi chạy, dòng khóa nút; thành công hiện **Hoàn thành**, lỗi cho **Thử lại**.
 - Mỗi tài khoản chỉ có một worker và một phiên Chrome CENM hoạt động. Trong lúc một dòng chạy, có thể bấm **Xếp hàng** cho các thùng khác; chúng tự chạy tuần tự sau khi worker trước logout, đóng Chrome và giải phóng token.
 - Có thể bấm **Hủy** tại dòng đang chạy. Chương trình không gửi thêm file mới, nhưng vẫn chờ CENM xác nhận file vừa gửi để tránh tải trùng. File đã lưu và số đếm được giữ lại.
@@ -35,11 +37,11 @@ Không lưu mật khẩu trong lịch sử; tùy chọn ghi nhớ đăng nhập 
 
 `powershell -ExecutionPolicy Bypass -File release/build.ps1`
 
-Version hiện tại: **1.1.18**, sửa trực tiếp trên mã nguồn khớp EXE **v1.1.2**.
+Version hiện tại: **1.1.21**, sửa trực tiếp trên mã nguồn khớp EXE **v1.1.2**.
 Giữ giao diện, Chrome chạy ẩn, nút Xem Chrome / Ẩn Chrome và lịch sử của bản đó.
 Không thêm bước OCR/review nội dung PDF; vẫn đối chiếu Số CC và xác nhận file đã lưu trên CENM như v1.1.2.
 Sửa file `VERSION` theo dạng `major.minor.patch`
-khi phát hành. Build tự đặt tên `CENMScan-v1.1.18.exe` và đồng bộ version
+khi phát hành. Build tự đặt tên `CENMScan-v1.1.21.exe` và đồng bộ version
 trong thuộc tính EXE, tiêu đề client và file SHA256 đi kèm.
 
 Các kiểm tra ở thư mục `tests` dùng dữ liệu mô phỏng, không upload lên CENM thật.

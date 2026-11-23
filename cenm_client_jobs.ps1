@@ -187,6 +187,6 @@
         }
     })
     & $refreshStarts
-    if($OnReady){& $OnReady ([pscustomobject]@{Form=$form;Grid=$grid;User=$user;Password=$pass;Remember=$remember;State=$state;StartRow=$startRow;AddBoxes=$addBoxes;ScanWatchedRoots=$scanWatchedRoots;Refresh=$refreshStarts})}
+    if($OnReady){& $OnReady ([pscustomobject]@{Form=$form;Grid=$grid;User=$user;Password=$pass;Remember=$remember;State=$state;StartRow=$startRow;StartSelected=$startSelected;CancelSelected=$cancelSelected;SelectRows=$selectRows;ClearRows=$clearRows;AddBoxes=$addBoxes;ScanWatchedRoots=$scanWatchedRoots;Refresh=$refreshStarts})}
     $timer.Start()
     try{$null=$form.ShowDialog()}finally{$timer.Stop();$timer.Dispose();$form.Dispose()}

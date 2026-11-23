@@ -37,7 +37,7 @@
     $layout.RowCount = 5
     foreach ($height in @(78,132,88)) { $null = $layout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',$height))) }
     $null = $layout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Percent',100)))
-    $null = $layout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',76)))
+    $null = $layout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',116)))
     $form.Controls.Add($layout)
     $header = New-Object Windows.Forms.TableLayoutPanel
     $header.Dock = 'Fill'
@@ -170,6 +170,7 @@
     $grid.Columns['Folder'].MinimumWidth = 260
     $grid.Columns['Status'].FillWeight = 90
     $grid.Columns['Status'].MinimumWidth = 140
+    $grid.Columns['Status'].Visible = $false
     $grid.Columns['Uploaded'].FillWeight = 105
     $grid.Columns['Uploaded'].MinimumWidth = 210
     $grid.Columns['Uploaded'].DefaultCellStyle.Alignment = 'MiddleCenter'
@@ -192,6 +193,14 @@
     $cancelColumn.Name='Cancel';$cancelColumn.HeaderText='Hủy';$cancelColumn.MinimumWidth=90;$cancelColumn.FillWeight=45
     $cancelColumn.CellTemplate=New-Object CenmRowButtonCell
     $null=$grid.Columns.Add($cancelColumn)
+    $chosenColumn=New-Object Windows.Forms.DataGridViewCheckBoxColumn
+    $chosenColumn.Name='Chosen';$chosenColumn.HeaderText='Chọn';$chosenColumn.Width=60
+    $chosenColumn.AutoSizeMode='None';$chosenColumn.DefaultCellStyle.Padding=New-Object Windows.Forms.Padding(0)
+    $null=$grid.Columns.Add($chosenColumn)
+    $null=$grid.Columns.Add('Ordinal','STT')
+    $grid.Columns['Ordinal'].Width=55;$grid.Columns['Ordinal'].AutoSizeMode='None'
+    $grid.Columns['Ordinal'].DefaultCellStyle.Padding=New-Object Windows.Forms.Padding(2)
+    $grid.Columns['Ordinal'].DisplayIndex=0;$grid.Columns['Chosen'].DisplayIndex=1
     $grid.AutoSizeColumnsMode = 'Fill'
     foreach ($column in $grid.Columns) { $column.SortMode = 'NotSortable' }
     1..10 | ForEach-Object { $null = $grid.Rows.Add('','Bấm để chọn thư mục...','Chưa chọn','—','Xem Chrome') }
@@ -200,9 +209,23 @@
     $footer.Dock = 'Fill'
     $footer.Margin = New-Object Windows.Forms.Padding(0,16,0,0)
     $footer.ColumnCount = 1
-    $footer.RowCount = 1
+    $footer.RowCount = 2
+    $null=$footer.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',45)))
+    $null=$footer.RowStyles.Add((New-Object Windows.Forms.RowStyle('Percent',100)))
+    $batchActions=New-Object Windows.Forms.FlowLayoutPanel
+    $batchActions.Dock='Fill'
+    $selectRows=New-Object Windows.Forms.Button
+    $selectRows.Text='Tích tất cả';$selectRows.AutoSize=$true
+    $clearRows=New-Object Windows.Forms.Button
+    $clearRows.Text='Bỏ tích';$clearRows.AutoSize=$true
+    $startSelected=New-Object Windows.Forms.Button
+    $startSelected.Text='Bắt đầu các thùng đã tích';$startSelected.AutoSize=$true
+    $cancelSelected=New-Object Windows.Forms.Button
+    $cancelSelected.Text='Hủy các thùng đã tích';$cancelSelected.AutoSize=$true
+    $batchActions.Controls.AddRange(@($selectRows,$clearRows,$startSelected,$cancelSelected))
+    $footer.Controls.Add($batchActions,0,0)
     $null = $footer.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('Percent',100)))
-    $note=New-Object Windows.Forms.Label;$note.Text=if($editionSlug -eq 'Kiet'){'Kiệt đang trực máy — giao nhiều thùng, Kiệt làm lần lượt nha!'}else{'Một Chrome giữ token tại một thời điểm; các thùng đã chọn sẽ chờ và chạy tuần tự.'};$note.Dock='Fill';$footer.Controls.Add($note,0,0)
+    $note=New-Object Windows.Forms.Label;$note.Text=if($editionSlug -eq 'Kiet'){'Kiệt đang trực máy — giao nhiều thùng, Kiệt làm lần lượt nha!'}else{'Một Chrome giữ token tại một thời điểm; các thùng đã chọn sẽ chờ và chạy tuần tự.'};$note.Dock='Fill';$footer.Controls.Add($note,0,1)
     if($editionSlug -eq 'Kiet'){$note.ForeColor=[Drawing.Color]::FromArgb(190,24,93);$note.Font=New-Object Drawing.Font('Segoe UI',11,[Drawing.FontStyle]::Bold)}
     $layout.Controls.Add($footer,0,4)
     foreach ($button in @($bulk,$add,$remove,$historyButton)) {
@@ -213,6 +236,7 @@
     }
     $grid.Add_CellFormatting({
         param($sender,$e)
+        if($e.RowIndex -ge 0 -and $e.ColumnIndex -eq $grid.Columns['Ordinal'].Index){$e.Value=[string]($e.RowIndex+1);$e.FormattingApplied=$true}
         if ($e.ColumnIndex -eq 2 -and $null -ne $e.Value) {
             $e.CellStyle.ForeColor = switch ([string]$e.Value) {
                 'Hoàn tất' { [Drawing.Color]::FromArgb(21,128,61) }
@@ -344,11 +368,23 @@
             $folderRoot=$folder.FullName
             $plain=$folder.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}',''
             if($plain -match '^THUNG\s+\d+'){$folderRoot=$folder.Parent.FullName}
-            $selection=[Microsoft.VisualBasic.Interaction]::InputBox('Nhập nhiều số thùng. Có thể dùng dấu phẩy hoặc khoảng, ví dụ: 37, 40, 42-45','Chọn nhiều thùng','')
+            $selection=Show-CenmBoxChecklist -Owner $form -FolderRoot $folderRoot
             if([string]::IsNullOrWhiteSpace($selection)){return}
             $null=& $addBoxes $folderRoot $selection
         }catch{& $showClientError $_}
         finally{$picker.Dispose()}
+    })
+    $selectRows.Add_Click({foreach($row in $grid.Rows){$row.Cells['Chosen'].Value=($null -ne $row.Tag)}})
+    $clearRows.Add_Click({foreach($row in $grid.Rows){$row.Cells['Chosen'].Value=$false}})
+    $startSelected.Add_Click({
+        foreach($row in @($grid.Rows)){
+            if($row.Cells['Chosen'].Value -eq $true -and (Test-CenmClientRowReady $row $user.Text $pass.Text)){& $startRow $row}
+        }
+    })
+    $cancelSelected.Add_Click({
+        foreach($row in @($grid.Rows)){
+            if($row.Cells['Chosen'].Value -eq $true){& $cancelRow $row}
+        }
     })
     $add.Add_Click({ $null = $grid.Rows.Add('','Bấm để chọn thư mục...','Chưa chọn','—','Xem Chrome');& $refreshStarts })
     $remove.Add_Click({
@@ -361,6 +397,11 @@
         param($sender,$eventArgs)
         if ($eventArgs.RowIndex -lt 0) { return }
         $row = $grid.Rows[$eventArgs.RowIndex]
+        if($eventArgs.ColumnIndex -eq $grid.Columns['Chosen'].Index){
+            if($row.Tag){$row.Cells['Chosen'].Value= -not ($row.Cells['Chosen'].Value -eq $true)}
+            return
+        }
+        if($eventArgs.ColumnIndex -eq $grid.Columns['Ordinal'].Index){return}
         if($eventArgs.ColumnIndex -eq $grid.Columns['Cancel'].Index){if($row.Cells['Cancel'].Enabled){& $cancelRow $row};return}
         if($eventArgs.ColumnIndex -eq $grid.Columns['Start'].Index){
             if($row.Cells['Start'].Enabled -and (Test-CenmClientRowReady $row $user.Text $pass.Text)){& $startRow $row}

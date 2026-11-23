@@ -29,6 +29,54 @@ function Test-CenmClientRowReady {
         -not [string]::IsNullOrWhiteSpace($UserName) -and -not [string]::IsNullOrEmpty($Password))
 }
 
+function Show-CenmBoxChecklist {
+    param($Owner,[string]$FolderRoot,[scriptblock]$OnReady)
+    $folders=@(Get-ChildItem -LiteralPath $FolderRoot -Directory -ErrorAction Stop | Where-Object {
+        ($_.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}','') -match '^THUNG\s+\d+(?=\s|[-_(]|$)'
+    } | Sort-Object Name)
+    if($folders.Count -eq 0){throw 'Không tìm thấy thư mục THÙNG trong thư mục đã chọn.'}
+    $dialog=New-Object Windows.Forms.Form
+    $dialog.Text='Tích chọn các thư mục THÙNG';$dialog.Size=New-Object Drawing.Size(780,560)
+    $dialog.MinimumSize=New-Object Drawing.Size(580,400);$dialog.StartPosition='CenterParent'
+    $dialog.Font=New-Object Drawing.Font('Segoe UI',10)
+    $layout=New-Object Windows.Forms.TableLayoutPanel
+    $layout.Dock='Fill';$layout.Padding=New-Object Windows.Forms.Padding(12);$layout.ColumnCount=1;$layout.RowCount=3
+    $null=$layout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',55)))
+    $null=$layout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Percent',100)))
+    $null=$layout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',48)))
+    $label=New-Object Windows.Forms.Label
+    $label.Text="Tích vào thư mục muốn thêm (tối đa 200 thùng):`r`n$FolderRoot";$label.Dock='Fill';$label.AutoEllipsis=$true
+    $list=New-Object Windows.Forms.CheckedListBox
+    $list.Dock='Fill';$list.CheckOnClick=$true;$list.HorizontalScrollbar=$true;$list.IntegralHeight=$false
+    foreach($folder in $folders){$null=$list.Items.Add($folder.Name)}
+    $buttons=New-Object Windows.Forms.FlowLayoutPanel;$buttons.Dock='Fill'
+    $all=New-Object Windows.Forms.Button;$all.Text='Chọn tất cả';$all.AutoSize=$true
+    $none=New-Object Windows.Forms.Button;$none.Text='Bỏ chọn';$none.AutoSize=$true
+    $ok=New-Object Windows.Forms.Button;$ok.Text='Thêm thùng';$ok.AutoSize=$true;$ok.Enabled=$false
+    $cancel=New-Object Windows.Forms.Button;$cancel.Text='Hủy';$cancel.AutoSize=$true;$cancel.DialogResult='Cancel'
+    $list.Add_ItemCheck({param($sender,$e)
+        $count=$list.CheckedItems.Count
+        if($e.NewValue -eq [Windows.Forms.CheckState]::Checked){$count++}else{$count--}
+        $ok.Enabled=$count -gt 0 -and $count -le 200
+        $ok.Text="Thêm thùng ($count)"
+    })
+    $all.Add_Click({for($i=0;$i -lt $list.Items.Count;$i++){$list.SetItemChecked($i,$true)}})
+    $none.Add_Click({for($i=0;$i -lt $list.Items.Count;$i++){$list.SetItemChecked($i,$false)}})
+    $ok.Add_Click({$dialog.DialogResult='OK';$dialog.Close()})
+    $buttons.Controls.AddRange(@($all,$none,$ok,$cancel))
+    $layout.Controls.Add($label,0,0);$layout.Controls.Add($list,0,1);$layout.Controls.Add($buttons,0,2)
+    $dialog.Controls.Add($layout);$dialog.AcceptButton=$ok;$dialog.CancelButton=$cancel
+    if($OnReady){$dialog.Add_Shown({& $OnReady $dialog $list $ok $all $none})}
+    try{
+        if($dialog.ShowDialog($Owner) -ne 'OK'){return ''}
+        $numbers=foreach($index in $list.CheckedIndices){
+            $plain=$folders[$index].Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}',''
+            if($plain -match '^THUNG\s+(\d+)'){$Matches[1]}
+        }
+        return ($numbers -join ',')
+    }finally{$dialog.Dispose()}
+}
+
 function ConvertFrom-CenmBoxSelection {
     param([Parameter(Mandatory)][string]$Text,[int]$Maximum=200)
     if([string]::IsNullOrWhiteSpace($Text)){throw 'Chưa nhập số thùng.'}
@@ -68,16 +116,17 @@ function Update-CenmStartCells {
         $cell.Enabled=$rowReady
         $cell.Value=switch([string]$row.Cells['Status'].Value){
             'Đang xử lý' {'Đang xử lý'}
-            'Đang hoàn tất' {'Đang xử lý'}
+            'Đang hoàn tất' {'Đang hoàn tất'}
             'Đang chờ' {'Đang chờ'}
             'Đang hủy' {'Đang hủy'}
-            'Đã hủy' {'Chạy lại'}
+            'Đã hủy' {'Đã hủy / Chạy lại'}
             'Đã hủy (chưa xác nhận)' {'Chưa xác nhận'}
             'Hoàn thành' {'Hoàn thành'}
             'Hoàn tất' {'Hoàn thành'}
-            'Lỗi' {if($SessionBusy -and $rowReady){'Xếp hàng'}elseif($cell.Enabled){'Thử lại'}else{'Bắt đầu'}}
+            'Lỗi' {'Lỗi / Thử lại'}
             default {if($SessionBusy -and $rowReady){'Xếp hàng'}else{'Bắt đầu'}}
         }
+        $cell.ToolTipText=([string]$row.Cells['Status'].Value+' '+[string]$row.Cells['Status'].ToolTipText).Trim()
         if($Grid.Columns.Contains('Cancel')){
             $cancel=$row.Cells['Cancel']
             $cancel.Enabled=[string]$row.Cells['Status'].Value -in @('Đang chờ','Đang xử lý','Đang hoàn tất')
