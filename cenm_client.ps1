@@ -35,7 +35,7 @@
     $layout.Padding = New-Object Windows.Forms.Padding(24)
     $layout.ColumnCount = 1
     $layout.RowCount = 5
-    foreach ($height in @(78,132,88)) { $null = $layout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',$height))) }
+    foreach ($height in @(78,132,112)) { $null = $layout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',$height))) }
     $null = $layout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Percent',100)))
     $null = $layout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',116)))
     $form.Controls.Add($layout)
@@ -131,7 +131,11 @@
     $actions.Width = 525
     $actions.Padding = New-Object Windows.Forms.Padding(0,12,0,0)
     $actions.Controls.AddRange(@($bulk,$add,$remove))
-    $toolbar.Controls.AddRange(@($listTitle,$hint,$actions))
+    $watchPath = New-Object Windows.Forms.TextBox
+    $watchPath.ReadOnly=$true;$watchPath.BorderStyle='None'
+    $watchPath.BackColor=$form.BackColor;$watchPath.ForeColor=$form.ForeColor
+    $watchPath.Text='Thư mục theo dõi: chưa chọn';$watchPath.Dock='Bottom';$watchPath.Height=24
+    $toolbar.Controls.AddRange(@($listTitle,$hint,$actions,$watchPath))
     $layout.Controls.Add($toolbar,0,2)
     $grid = New-Object Windows.Forms.DataGridView
     $grid.Dock = 'Fill'
@@ -271,7 +275,12 @@
         if($state.WatchRoots.ContainsKey($fullRoot)){return}
         $known=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         foreach($directory in @(Get-ChildItem -LiteralPath $fullRoot -Directory -ErrorAction Stop)){$null=$known.Add([IO.Path]::GetFullPath($directory.FullName))}
-        $state.WatchRoots[$fullRoot]=@{Root=$fullRoot;Known=$known;Candidates=@{};LastErrorAt=[datetime]::MinValue}
+        $signatures=@{}
+        foreach($directory in @(Get-ChildItem -LiteralPath $fullRoot -Directory)){
+            $signatures[$directory.FullName]=((Get-ChildItem -LiteralPath $directory.FullName -Filter '*.pdf' -File | Sort-Object Name | ForEach-Object {$_.Name+':'+$_.Length+':'+$_.LastWriteTimeUtc.Ticks}) -join '|')
+        }
+        $state.WatchRoots[$fullRoot]=@{Root=$fullRoot;Known=$known;Signatures=$signatures;Candidates=@{};LastErrorAt=[datetime]::MinValue}
+        $watchPath.Text='Thư mục theo dõi: '+(($state.WatchRoots.Keys | Sort-Object) -join '; ')
         $note.Text=if($editionSlug -eq 'Kiet'){'Kiệt đang canh thư mục; có THÙNG mới Kiệt tự xếp hàng nha!'}else{'Đang theo dõi thư mục cha; THÙNG mới sẽ tự vào hàng chờ.'}
     }
     $addBoxes = {
@@ -320,11 +329,15 @@
             catch{if(($now-$watch.LastErrorAt).TotalSeconds -ge 30){Write-CenmLog 'WATCH_ROOT_UNAVAILABLE' @{Root=$watch.Root;Error=(Get-CenmErrorText $_)};$watch.LastErrorAt=$now};continue}
             foreach($directory in $directories){
                 $path=[IO.Path]::GetFullPath($directory.FullName)
-                if(-not $watch.Known.Add($path)){continue}
+                $newFolder=$watch.Known.Add($path)
                 $plain=($directory.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}','')
                 if($plain -match '^THUNG\s+0*(\d+)(?=\s|[-_(]|$)'){$number=([string]$Matches[1]).TrimStart('0')}
                 else{continue}
                 if(-not $number){$number='0'}
+                $signature=((Get-ChildItem -LiteralPath $path -Filter '*.pdf' -File | Sort-Object Name | ForEach-Object {$_.Name+':'+$_.Length+':'+$_.LastWriteTimeUtc.Ticks}) -join '|')
+                if(-not $newFolder -and $watch.Signatures[$path] -eq $signature){continue}
+                $watch.Signatures[$path]=$signature
+                if($watch.Candidates.ContainsKey($path)){continue}
                 $watch.Candidates[$path]=@{Path=$path;Number=$number;LastSignature='';LastChanged=$now;LastAttempt=[datetime]::MinValue;LastError=''}
                 Write-CenmLog 'WATCH_NEW_BOX_DETECTED' @{Root=$watch.Root;Path=$path;Number=$number}
             }
@@ -340,8 +353,19 @@
                 if($candidate.LastError -and ($now-$candidate.LastAttempt).TotalSeconds -lt 30){continue}
                 $candidate.LastAttempt=$now
                 try{
-                    $null=& $addBoxes $watch.Root $candidate.Number
                     $row=@($grid.Rows|Where-Object{$_.Tag -and [IO.Path]::GetFullPath([string]$_.Tag.Path) -eq $path})|Select-Object -First 1
+                    if($row){
+                        if([string]$row.Cells['Status'].Value -in @('Đang xử lý','Đang chờ','Đang hoàn tất','Đang hủy','Đã hủy (chưa xác nhận)')){continue}
+                        $files=@(Get-CenmScanFiles -Folder $path)
+                        $null=Get-CenmFileIndex -Files $files
+                        $row.Cells['Uploaded'].Tag=$files.Count
+                        $row.Cells['Uploaded'].Value='0 / '+$files.Count
+                        $row.Cells['Status'].Value='Sẵn sàng';$row.Cells['Status'].Tag=$null
+                        $row.Cells['Status'].ToolTipText='Có PDF mới hoặc được cập nhật trong thư mục.'
+                    }else{
+                        $null=& $addBoxes $watch.Root $candidate.Number
+                        $row=@($grid.Rows|Where-Object{$_.Tag -and [IO.Path]::GetFullPath([string]$_.Tag.Path) -eq $path})|Select-Object -First 1
+                    }
                     if(-not $row){throw "Đã phát hiện THÙNG $($candidate.Number) nhưng chưa tạo được dòng."}
                     $row.Cells['Number'].Tag='auto-queue'
                     $watch.Candidates.Remove($path)

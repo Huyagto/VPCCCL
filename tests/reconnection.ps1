@@ -37,6 +37,7 @@ function Invoke-WebDriver {
 function Open-CenmAuthenticatedPage { param($SessionId,[switch]$ForceFreshLogin) $script:steps.Add('login') }
 function Close-CenmOwnedChrome { $script:steps.Add('close-chrome') }
 function New-CenmOwnedChrome { $script:steps.Add('new-chrome') }
+function Reload-CenmConnectionPage { param($SessionId) $script:steps.Add('reload') }
 function Invoke-CenmLogout { param($SessionId) $script:steps.Add('logout');return $true }
 function Set-CenmDateRange { param($SessionId,$NgayBatDau,$NgayKetThuc,$ScanFolder) $script:steps.Add('dates') }
 function Set-CenmAllUsers { param($SessionId) }
@@ -53,11 +54,11 @@ try { Wait-CenmMutationResult -SessionId offline -Kind upload -Number 7414 } cat
 Assert $signalled 'Connection notice did not interrupt callback wait'
 Restart-CenmConnection -SessionId offline
 $firstRecovery=$script:steps -join '|'
-Assert ($firstRecovery -eq 'alert|close-chrome|new-chrome|login|dates|page:3|row:101') 'Old menu and dossier windows were not stopped before login and row resume'
+Assert ($firstRecovery -eq 'alert|reload|login|dates|page:3|row:101') 'Old menu and dossier windows were not stopped before login and row resume'
 Assert ($script:CenmBoxProgress['2'].Uploaded -eq 7) 'Reconnect reset PDF count'
 $script:noticeCount=0;$script:steps.Clear();$generic=[Management.Automation.ErrorRecord]::new([Exception]::new('The remote server returned an error: (500)'),'http500','NotSpecified',$null)
 Resolve-CenmVerificationConnection -SessionId offline -Record $generic
-Assert (($script:steps -join '|') -eq 'close-chrome|new-chrome|login|dates|page:3|row:101') 'Generic 500 did not stop the broken pages, login and restore the row'
+Assert (($script:steps -join '|') -eq 'reload|login|dates|page:3|row:101') 'Generic 500 did not stop the broken pages, login and restore the row'
 foreach($message in @('Lỗi đường truyền','Chưa đăng nhập','Vui lòng đăng nhập lại','Phiên đăng nhập đã hết hạn')){
     $record=[Management.Automation.ErrorRecord]::new([Exception]::new($message),'connection','NotSpecified',$null)
     Assert (Test-CenmVerificationConnectionError -Record $record) "Connection/login notice not classified: $message"

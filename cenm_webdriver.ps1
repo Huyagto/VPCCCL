@@ -107,6 +107,19 @@ function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null) {
     if ($script:CenmActiveSessionId -and $Path -match '^/session/[^/]+') {
         $Path = $Path -replace '^/session/[^/]+', ('/session/' + $script:CenmActiveSessionId)
     }
+    # Inspect native alerts before DOM/navigation commands. Never replay the
+    # interrupted command here: it may be an upload or deletion.
+    if ($Path -match '^/session/([^/]+)/' -and $Path -notmatch '/alert/' -and
+        $Path -notmatch '/window(?:/|$)' -and (Get-Command Test-CenmRecoverableConnectionText -ErrorAction SilentlyContinue)) {
+        $activeId=([regex]::Match($Path,'^/session/([^/]+)/')).Groups[1].Value
+        $notice=$null
+        try { $notice=Invoke-WebDriver GET "/session/$activeId/alert/text" }
+        catch { if ($_.ErrorDetails.Message -notmatch 'no such alert') { throw } }
+        if ($notice -and (Test-CenmRecoverableConnectionText -Text $notice)) {
+            Write-CenmLog 'CONNECTION_ALERT_DETECTED' @{Message=$notice;BlockedPath=$Path}
+            throw "CENM_RELOGIN_REQUIRED: $notice"
+        }
+    }
     $request = @{ Method = $Method; Uri = "$baseUrl$Path"; TimeoutSec = 15 }
     if ($null -ne $Body) {
         $request.ContentType = 'application/json; charset=utf-8'
@@ -114,6 +127,9 @@ function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null) {
     }
     try { return (Invoke-RestMethod @request).value }
     catch {
+        if ((Get-Command Test-CenmMissingConnection -ErrorAction SilentlyContinue) -and (Test-CenmMissingConnection $_)) {
+            Write-CenmLog 'CONNECTION_ALERT_DETECTED' @{Message=(Get-CenmErrorText $_);BlockedPath=$Path}
+        }
         Write-CenmLog 'WEBDRIVER_ERROR' @{ Method = $Method; Path = $Path; Error = (Get-CenmErrorText $_) }
         throw
     }

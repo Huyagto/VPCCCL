@@ -495,13 +495,38 @@ function Reset-CenmBrokenPage {
     throw "Khong dong duoc popup loi duong truyen sau $MaxAttempts lan. Da dung phien an toan de khong lam treo ung dung."
 }
 
+function Reload-CenmConnectionPage {
+    param([string]$SessionId)
+    for ($attempt=1; $attempt -le 3; $attempt++) {
+        Assert-CenmNotCancelled
+        try {
+            Select-CenmLiveWindow -SessionId $SessionId
+            try {
+                $notice=Invoke-WebDriver GET "/session/$SessionId/alert/text"
+                if (-not (Test-CenmRecoverableConnectionText $notice)) { throw "Trang dang co thong bao can kiem tra: $notice" }
+                Write-CenmLog 'CONNECTION_ALERT_DETECTED' @{Message=$notice;Stage='RELOAD'}
+                $null=Invoke-WebDriver POST "/session/$SessionId/alert/accept" @{}
+            } catch { if ($_.ErrorDetails.Message -notmatch 'no such alert') { throw } }
+            $null=Invoke-WebDriver POST "/session/$SessionId/refresh" @{}
+            Write-CenmLog 'CONNECTION_PAGE_RELOADED' @{Attempt=$attempt}
+            # Refreshing a dossier popup can close it. Select a surviving window
+            # before navigating to login; retain the same browser and cookies.
+            Select-CenmLiveWindow -SessionId $SessionId
+            return
+        } catch {
+            if (-not (Test-CenmVerificationConnectionError $_)) { throw }
+            Write-CenmLog 'CONNECTION_RELOAD_RETRY' @{Attempt=$attempt;Error=(Get-CenmErrorText $_)}
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    throw 'CENM_RELOGIN_REQUIRED: Khong reload duoc trang CENM sau 3 lan.'
+}
+
 function Restart-CenmConnection {
     param([string]$SessionId)
     Write-CenmLog 'RELOGIN_STARTED'
-    Set-CenmClientStatus 'Mất kết nối CENM. Đang đăng xuất rồi đăng nhập lại...' $script:CenmActiveBoxIndex
-    Close-CenmOwnedChrome
-    Start-Sleep -Milliseconds 500
-    New-CenmOwnedChrome
+    Set-CenmClientStatus 'Đã phát hiện lỗi kết nối CENM. Đang reload trang rồi đăng nhập lại...' $script:CenmActiveBoxIndex
+    Reload-CenmConnectionPage -SessionId $SessionId
     Open-CenmAuthenticatedPage -SessionId $SessionId
     if ($script:CenmResumeBox) {
         $box = $script:CenmResumeBox

@@ -37,11 +37,15 @@ Không lưu mật khẩu trong lịch sử; tùy chọn ghi nhớ đăng nhập 
 
 `powershell -ExecutionPolicy Bypass -File release/build.ps1`
 
-Version hiện tại: **1.1.24**, sửa trực tiếp trên mã nguồn khớp EXE **v1.1.2**.
+Version hiện tại: **1.1.26**, sửa trực tiếp trên mã nguồn khớp EXE **v1.1.2**.
 Giữ giao diện, Chrome chạy ẩn, nút Xem Chrome / Ẩn Chrome và lịch sử của bản đó.
 Không thêm bước OCR/review nội dung PDF; vẫn đối chiếu Số CC và xác nhận file đã lưu trên CENM như v1.1.2.
 Sửa file `VERSION` theo dạng `major.minor.patch`
-khi phát hành. Build tự đặt tên `CENMScan-v1.1.24.exe` và đồng bộ version
+khi phát hành. Build tự đặt tên `CENMScan-v1.1.26.exe` và đồng bộ version
 trong thuộc tính EXE, tiêu đề client và file SHA256 đi kèm.
 
 Các kiểm tra ở thư mục `tests` dùng dữ liệu mô phỏng, không upload lên CENM thật.
+
+Thư mục theo dõi hiển thị phía trên danh sách, có thể sao chép đường dẫn. PDF mới hoặc cập nhật trong THÙNG đã có được chờ ổn định 10 giây rồi tự xếp hàng lại khi thùng không đang chạy. File đã lưu được đối chiếu trước khi gửi.
+
+Khi thấy popup Lỗi đường truyền, app ghi CONNECTION_ALERT_DETECTED, đóng popup, reload trang trong cùng phiên Chrome rồi đăng nhập lại và khôi phục hồ sơ. Không tự gửi lại lệnh upload hoặc xóa tại lớp WebDriver.

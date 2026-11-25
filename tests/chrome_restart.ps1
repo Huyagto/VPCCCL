@@ -1,6 +1,7 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 . (Join-Path $root 'cenm_runtime.ps1')
+. (Join-Path $root 'cenm_batch.ps1')
 $tokens=$null;$errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'cenm_webdriver.ps1'),[ref]$tokens,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
@@ -31,6 +32,17 @@ try{
     if($title -ne 'restarted'){throw 'Old caller session was not routed to replacement'}
     $sessions=@(Invoke-WebDriver GET '/sessions')
     if($sessions.Count -ne 1){throw 'More than one Chrome session exists'}
+    $null=Invoke-WebDriver POST "/session/$oldSession/execute/sync" @{script="setTimeout(()=>alert('Lỗi đường truyền'),50);return true;";args=@()}
+    Start-Sleep -Milliseconds 200
+    $detected=$false
+    try { $null=Invoke-WebDriver GET "/session/$oldSession/title" }
+    catch { $detected=Test-CenmMissingConnection $_ }
+    if(-not $detected){throw 'Real native connection popup was not detected before command'}
+    $beforeReload=$script:CenmActiveSessionId
+    Reload-CenmConnectionPage -SessionId $oldSession
+    if($beforeReload -ne $script:CenmActiveSessionId){throw 'Reload replaced the browser session'}
+    if((Invoke-WebDriver GET "/session/$oldSession/title") -ne 'restarted'){throw 'Page did not recover after popup dismissal and reload'}
+    'PASS: actual native Loi duong truyen detected before command; popup accepted; refresh succeeds in the same browser session.'
     'PASS: actual Chrome closes before replacement; one session remains; retained caller IDs route to replacement.'
 }finally{
     Close-CenmOwnedChrome

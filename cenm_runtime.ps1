@@ -99,7 +99,7 @@ function Invoke-CenmReadWithRecovery {
                 } catch {
                     Write-CenmLog 'READ_RECOVERY_FAILED' @{Attempt=$attempt;Number=$Number;Error=(Get-CenmErrorText $_)}
                     if (-not (Test-CenmVerificationConnectionError -Record $_)) { throw }
-                    if ($recoveryAttempts -ge 3) { throw 'Khong the khoi phuc trang sau 3 lan. Da dung; cac file da luu duoc giu nguyen. Xem log de kiem tra.' }
+                    if ($recoveryAttempts -ge 3) { throw ('Khong the khoi phuc trang sau 3 lan. Loi cuoi: '+(Get-CenmErrorText $_)+'. Da dung; cac file da luu duoc giu nguyen. Xem log: '+$script:CenmLogPath) }
                     $recoveryRecord = $_
                     # Never run the original operation against a partially restored page.
                     for ($pause = 0; $pause -lt 5; $pause++) {
