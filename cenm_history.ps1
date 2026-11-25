@@ -71,6 +71,57 @@ function Get-CenmBoxHistory {
     }
 }
 
+function Get-CenmFolderInventory {
+    param([string[]]$Roots,[object[]]$Rows=@(),[object[]]$History=@(Get-CenmBoxHistory))
+    $latest=@{}
+    foreach($record in ($History | Sort-Object { [DateTimeOffset]::Parse($_.Started) } -Descending)){
+        if(-not $record.Folder){continue}
+        $key=[IO.Path]::GetFullPath($record.Folder)
+        if(-not $latest.ContainsKey($key)){$latest[$key]=$record}
+    }
+    foreach($root in $Roots){
+        foreach($folder in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction Stop)){
+            $plain=$folder.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}',''
+            if($plain -notmatch '^THUNG\s+(\d+)(?=\s|[-_(]|$)'){continue}
+            $number=$Matches[1];$path=$folder.FullName
+            $row=@($Rows | Where-Object {$_.Tag -and [IO.Path]::GetFullPath($_.Tag.Path) -eq $path}) | Select-Object -First 1
+            $status=if($row){[string]$row.Cells['Status'].Value}else{''}
+            if($status -in @('Đang xử lý','Đang chờ','Đang hoàn tất','Đang hủy')){continue}
+            $pdfs=@(Get-ChildItem -LiteralPath $path -File -Filter '*.pdf' -ErrorAction Stop)
+            $record=$latest[$path]
+            $completed=$false
+            if($record -and $record.State -eq 'completed' -and $record.Finished -and $pdfs.Count -eq $record.Total){
+                $finished=[DateTimeOffset]::Parse($record.Finished).UtcDateTime
+                $completed=@($pdfs | Where-Object {$_.LastWriteTimeUtc -gt $finished}).Count -eq 0
+            }
+            if($completed){continue}
+            $selected=$row -and $row.Cells['Chosen'] -and $row.Cells['Chosen'].Value -eq $true
+            $reason=if($status -eq 'Đã hủy (chưa xác nhận)'){'Chưa xác nhận file cuối — cần kiểm tra'}elseif($record -and $record.State -eq 'completed'){'Có thay đổi sau khi hoàn thành'}elseif($record){'Chưa hoàn thành: '+$record.State}elseif(-not $row){'Chưa chọn / chưa có trong danh sách'}elseif(-not $selected){'Chưa tích chọn / chưa xếp hàng'}else{'Đã tích chọn nhưng chưa xếp hàng'}
+            [pscustomobject]@{Root=$root;Number=$number;Path=$path;Name=$folder.Name;PDFs=$pdfs.Count;Reason=$reason;CanQueue=($pdfs.Count -gt 0 -and $status -ne 'Đã hủy (chưa xác nhận)')}
+        }
+    }
+}
+
+function Show-CenmPendingBoxes {
+    param($Owner,[object[]]$Items)
+    $dialog=New-Object Windows.Forms.Form
+    $dialog.Text='Kiểm tra thùng chưa hoàn thành / chưa xếp hàng';$dialog.Size=New-Object Drawing.Size(980,520)
+    $dialog.StartPosition='CenterParent';$dialog.Font=$Owner.Font
+    $list=New-Object Windows.Forms.CheckedListBox
+    $list.Dock='Fill';$list.CheckOnClick=$true;$list.HorizontalScrollbar=$true
+    foreach($item in $Items){$null=$list.Items.Add(($item.Name+' | '+$item.PDFs+' PDF | '+$item.Reason+' | '+$item.Root))}
+    $list.Add_ItemCheck({param($sender,$e) if(-not $Items[$e.Index].CanQueue){$e.NewValue=[Windows.Forms.CheckState]::Unchecked}})
+    $label=New-Object Windows.Forms.Label;$label.Dock='Top';$label.Height=48
+    $label.Text="Có $($Items.Count) thùng cần kiểm tra. Tích chọn rồi bấm Xếp hàng.`r`nĐối chiếu theo lịch sử trên máy; thùng đang chạy/chờ và đã hoàn thành không hiển thị."
+    $buttons=New-Object Windows.Forms.FlowLayoutPanel;$buttons.Dock='Bottom';$buttons.Height=48
+    $all=New-Object Windows.Forms.Button;$all.Text='Chọn tất cả';$all.AutoSize=$true
+    $all.Add_Click({for($i=0;$i -lt $Items.Count;$i++){if($Items[$i].CanQueue){$list.SetItemChecked($i,$true)}}})
+    $ok=New-Object Windows.Forms.Button;$ok.Text='Xếp hàng đã chọn';$ok.AutoSize=$true;$ok.DialogResult='OK'
+    $close=New-Object Windows.Forms.Button;$close.Text='Đóng';$close.DialogResult='Cancel'
+    $buttons.Controls.AddRange(@($all,$ok,$close));$dialog.Controls.AddRange(@($list,$label,$buttons))
+    try{if($dialog.ShowDialog($Owner) -eq 'OK'){foreach($i in $list.CheckedIndices){$Items[$i]}}}finally{$dialog.Dispose()}
+}
+
 function Get-CenmFilteredHistory {
     param([object[]]$Records,[string]$Query='',[string]$State='all',$DateFrom=$null,$DateTo=$null)
     if($null -ne $DateFrom -and $null -ne $DateTo -and ([datetime]$DateFrom).Date -gt ([datetime]$DateTo).Date){throw 'Ngày bắt đầu không được lớn hơn ngày kết thúc.'}

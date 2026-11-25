@@ -37,11 +37,11 @@ Không lưu mật khẩu trong lịch sử; tùy chọn ghi nhớ đăng nhập 
 
 `powershell -ExecutionPolicy Bypass -File release/build.ps1`
 
-Version hiện tại: **1.1.26**, sửa trực tiếp trên mã nguồn khớp EXE **v1.1.2**.
+Version hiện tại: **1.1.29**, sửa trực tiếp trên mã nguồn khớp EXE **v1.1.2**.
 Giữ giao diện, Chrome chạy ẩn, nút Xem Chrome / Ẩn Chrome và lịch sử của bản đó.
 Không thêm bước OCR/review nội dung PDF; vẫn đối chiếu Số CC và xác nhận file đã lưu trên CENM như v1.1.2.
 Sửa file `VERSION` theo dạng `major.minor.patch`
-khi phát hành. Build tự đặt tên `CENMScan-v1.1.26.exe` và đồng bộ version
+khi phát hành. Build tự đặt tên `CENMScan-v1.1.29.exe` và đồng bộ version
 trong thuộc tính EXE, tiêu đề client và file SHA256 đi kèm.
 
 Các kiểm tra ở thư mục `tests` dùng dữ liệu mô phỏng, không upload lên CENM thật.
@@ -49,3 +49,9 @@ Các kiểm tra ở thư mục `tests` dùng dữ liệu mô phỏng, không upl
 Thư mục theo dõi hiển thị phía trên danh sách, có thể sao chép đường dẫn. PDF mới hoặc cập nhật trong THÙNG đã có được chờ ổn định 10 giây rồi tự xếp hàng lại khi thùng không đang chạy. File đã lưu được đối chiếu trước khi gửi.
 
 Khi thấy popup Lỗi đường truyền, app ghi CONNECTION_ALERT_DETECTED, đóng popup, reload trang trong cùng phiên Chrome rồi đăng nhập lại và khôi phục hồ sơ. Không tự gửi lại lệnh upload hoặc xóa tại lớp WebDriver.
+
+Nút Kiểm tra thùng còn sót đối chiếu các THÙNG trong thư mục đang theo dõi với lịch sử trên máy và hàng đợi. Có thể tích chọn rồi xếp hàng thùng chưa hoàn thành/chưa xếp hàng; các lượt chưa xác nhận file cuối cần kiểm tra riêng.
+
+Đổi thư mục theo dõi bằng nút bên cạnh đường dẫn. Kiểm tra thùng còn sót đối chiếu cả lịch sử và hàng đợi hiện tại, phân biệt chưa có trong danh sách, chưa tích chọn và đã tích nhưng chưa xếp hàng. Thùng lỗi giữ dòng đỏ và chi tiết; không bật popup chặn hàng đợi, tự chạy thùng tiếp theo.
+
+Thùng hoàn thành tự rời hàng chờ sau khi lưu lịch sử. Tích các thùng lỗi/đã hủy rồi bấm Bỏ thùng đã chọn để dọn danh sách; lịch sử giữ lại, theo dõi tự động không thêm lại thùng đã bỏ trong phiên app hiện tại. Thùng đang chạy hoặc đang chờ cần hủy trước khi bỏ.

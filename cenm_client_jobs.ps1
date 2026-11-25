@@ -16,7 +16,7 @@
                 $run.Row.Cells['Status'].Tag=New-CenmErrorInfo -Message (Get-CenmErrorText $_)
                 Remove-Item -LiteralPath (Join-Path $run.RunPath 'login.xml') -Force -ErrorAction SilentlyContinue
                 $null=$state.Runs.Remove($run)
-                & $showClientError $_
+                Write-CenmLog 'QUEUE_START_FAILED_CONTINUING' @{Box=$run.Row.Tag.Name;Error=(Get-CenmErrorText $_)}
             }
         }
         & $refreshStarts
@@ -55,7 +55,9 @@
             if($runPath){Remove-Item -LiteralPath (Join-Path $runPath 'login.xml') -Force -ErrorAction SilentlyContinue}
             $row.Cells['Status'].Value='Lỗi';$row.Cells['Status'].Tag=New-CenmErrorInfo -Message (Get-CenmErrorText $_)
             & $refreshStarts
-            & $showClientError $_
+            $row.Cells['Status'].ToolTipText=$row.Cells['Status'].Tag.Message
+            $row.DefaultCellStyle.BackColor=[Drawing.Color]::FromArgb(254,242,242)
+            Write-CenmLog 'QUEUE_PREPARE_FAILED_CONTINUING' @{Box=$row.Tag.Name;Error=(Get-CenmErrorText $_)}
         }
     }
     $recordCancelled={
@@ -163,17 +165,30 @@
                         $row.Cells['Status'].Tag=$run.ErrorInfo;$row.Cells['Status'].ToolTipText=$run.ErrorInfo.Message
                         $row.DefaultCellStyle.BackColor=[Drawing.Color]::FromArgb(254,242,242)
                     }
+                    # Real workers save history before their final snapshot. Keep
+                    # a fallback for workers that exit without a history record.
+                    if(-not $progress.HistoryId -and $progress.State -notin @('cancelled','cancelled-unconfirmed')){
+                        $entry=Start-CenmBoxHistory -Box $row.Tag
+                        $entry.Record.Started=$run.Created
+                        $savedState=if($completed){'completed'}else{'failed'}
+                        $savedUploaded=if($counts){[int]$counts.Value.Uploaded}else{0}
+                        Update-CenmBoxHistory -Entry $entry -Uploaded $savedUploaded -State $savedState -ErrorMessage $(if($completed){''}else{$run.ErrorInfo.Message})
+                    }
                     $run.Process.Dispose();$run.Process=$null
                     $row.Cells['Browser'].Tag=$null;$row.Cells['Browser'].Value='Đã đóng'
                     Remove-Item -LiteralPath (Join-Path $run.RunPath 'login.xml') -Force -ErrorAction SilentlyContinue
                     $null=$state.Runs.Remove($run)
+                    if($completed){$grid.Rows.Remove($row)}
                     if($editionSlug -eq 'Kiet'){
                         if($state.Runs.Count -gt 0){$note.Text='Đợi xíu, Kiệt đang làm nè...'}
                         elseif(@($grid.Rows|Where-Object{[string]$_.Cells['Status'].Value -eq 'Lỗi'}).Count -gt 0){$note.Text='Kiệt gặp lỗi rồi, xem dòng màu đỏ nha.'}
                         else{$note.Text='Kiệt làm xong hết rồi!'}
                     }
                     & $refreshStarts
-                    if($run.ErrorInfo){& $showErrorInfo $run.ErrorInfo}
+                    if($run.ErrorInfo){
+                        $note.Text='Có thùng lỗi (dòng màu đỏ). Đang tiếp tục các thùng còn lại; xem chi tiết hoặc lịch sử để xử lý sau.'
+                        Write-CenmLog 'QUEUE_BOX_FAILED_CONTINUING' @{Box=$row.Tag.Name;Error=$run.ErrorInfo.Message}
+                    }
                 }catch{& $showErrorInfo (New-CenmErrorInfo -Message (Get-CenmErrorText $_))}
             }
             & $dispatch
@@ -187,6 +202,6 @@
         }
     })
     & $refreshStarts
-    if($OnReady){& $OnReady ([pscustomobject]@{Form=$form;Grid=$grid;User=$user;Password=$pass;Remember=$remember;State=$state;StartRow=$startRow;StartSelected=$startSelected;CancelSelected=$cancelSelected;SelectRows=$selectRows;ClearRows=$clearRows;AddBoxes=$addBoxes;ScanWatchedRoots=$scanWatchedRoots;WatchPath=$watchPath;Refresh=$refreshStarts})}
+    if($OnReady){& $OnReady ([pscustomobject]@{Form=$form;Grid=$grid;User=$user;Password=$pass;Remember=$remember;State=$state;StartRow=$startRow;StartSelected=$startSelected;CancelSelected=$cancelSelected;SelectRows=$selectRows;ClearRows=$clearRows;AddBoxes=$addBoxes;ScanWatchedRoots=$scanWatchedRoots;WatchPath=$watchPath;SetWatchRoot=$setWatchRoot;RemoveRows=$remove;Refresh=$refreshStarts})}
     $timer.Start()
     try{$null=$form.ShowDialog()}finally{$timer.Stop();$timer.Dispose();$form.Dispose()}

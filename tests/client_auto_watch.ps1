@@ -52,8 +52,8 @@ $testTimer.Add_Tick({
             $script:watchTest.Phase=1
         }elseif($script:watchTest.Phase -eq 1 -and $ctx.State.Runs.Count -eq 0){
             foreach($number in @('140','141')){
-                $row=@($ctx.Grid.Rows|Where-Object{$_.Tag -and $_.Tag.SoThung -eq $number})[0]
-                Assert-Watch ($row.Cells['Uploaded'].Value -eq '1 / 1' -and $null -eq $row.Cells['Status'].Tag) "THUNG $number did not finish successfully"
+                Assert-Watch (@($ctx.Grid.Rows|Where-Object{$_.Tag -and $_.Tag.SoThung -eq $number}).Count -eq 0) "Completed THUNG $number is still in queue"
+                Assert-Watch (@(Get-CenmBoxHistory | Where-Object {$_.BoxNumber -eq $number -and $_.State -eq 'completed'}).Count -eq 1) "THUNG $number completion history missing"
             }
             Assert-Watch ($script:watchTest.MaxWorkers -eq 1) 'Auto-watch test never observed one active worker'
             Assert-Watch ($script:watchTest.Errors -eq 0) 'Auto-watch opened an unexpected error dialog'

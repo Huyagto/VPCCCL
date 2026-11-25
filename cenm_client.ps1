@@ -112,7 +112,9 @@
     $listTitle = New-Object Windows.Forms.Label
     $listTitle.Text = 'Danh sách thùng'
     $listTitle.Font = New-Object Drawing.Font('Segoe UI',14,[Drawing.FontStyle]::Bold)
-    $listTitle.SetBounds(0,17,300,30)
+    $listTitle.SetBounds(0,17,200,30)
+    $checkPending=New-Object Windows.Forms.Button
+    $checkPending.Text='Kiểm tra thùng còn sót';$checkPending.SetBounds(205,12,195,38)
     $hint = New-Object Windows.Forms.Label
     $hint.Text = 'Một tài khoản chỉ có một phiên; các thùng sẽ tự chạy lần lượt.'
     $hint.ForeColor = [Drawing.Color]::FromArgb(100,116,139)
@@ -124,7 +126,7 @@
     $bulk.Text = 'Chọn nhiều thùng'
     $bulk.Size = New-Object Drawing.Size(180,40)
     $remove = New-Object Windows.Forms.Button
-    $remove.Text = 'Bỏ dòng đã chọn'
+    $remove.Text = 'Bỏ thùng đã chọn'
     $remove.Size = New-Object Drawing.Size(170,40)
     $actions = New-Object Windows.Forms.FlowLayoutPanel
     $actions.Dock = 'Right'
@@ -135,7 +137,10 @@
     $watchPath.ReadOnly=$true;$watchPath.BorderStyle='None'
     $watchPath.BackColor=$form.BackColor;$watchPath.ForeColor=$form.ForeColor
     $watchPath.Text='Thư mục theo dõi: chưa chọn';$watchPath.Dock='Bottom';$watchPath.Height=24
-    $toolbar.Controls.AddRange(@($listTitle,$hint,$actions,$watchPath))
+    $watchBar=New-Object Windows.Forms.Panel;$watchBar.Dock='Bottom';$watchBar.Height=30
+    $changeWatch=New-Object Windows.Forms.Button;$changeWatch.Text='Đổi thư mục theo dõi';$changeWatch.Dock='Right';$changeWatch.Width=200
+    $watchPath.Dock='Fill';$watchBar.Controls.AddRange(@($watchPath,$changeWatch))
+    $toolbar.Controls.AddRange(@($listTitle,$hint,$actions,$watchBar,$checkPending))
     $layout.Controls.Add($toolbar,0,2)
     $grid = New-Object Windows.Forms.DataGridView
     $grid.Dock = 'Fill'
@@ -251,7 +256,7 @@
             }
         }
     })
-    $state = @{ Runs=[Collections.Generic.List[object]]::new();Pending=[Collections.Generic.Queue[object]]::new();Browsers=@{};WatchRoots=@{};LastWatchScan=[datetime]::MinValue;ErrorInfo=$null;ErrorKey=$null;Polling=$false }
+    $state = @{ Runs=[Collections.Generic.List[object]]::new();Pending=[Collections.Generic.Queue[object]]::new();Browsers=@{};WatchRoots=@{};Dismissed=@{};LastWatchScan=[datetime]::MinValue;ErrorInfo=$null;ErrorKey=$null;Polling=$false }
     $refreshStarts={Update-CenmStartCells $grid $user.Text $pass.Text ($state.Runs.Count -gt 0)}
     $user.Add_TextChanged($refreshStarts);$pass.Add_TextChanged($refreshStarts)
     $showErrorInfo = {
@@ -292,6 +297,7 @@
         foreach($number in $numbers){
             $box=Get-CenmBox -SoThung $number -RootPath $FolderRoot
             $fullPath=[IO.Path]::GetFullPath([string]$box.Path)
+            $state.Dismissed.Remove($fullPath)
             if(-not $existing.Add($fullPath)){throw "THÙNG $number đã có trong danh sách."}
             $files=@(Get-CenmScanFiles -Folder $box.Path)
             $null=Get-CenmFileIndex -Files $files
@@ -329,6 +335,7 @@
             catch{if(($now-$watch.LastErrorAt).TotalSeconds -ge 30){Write-CenmLog 'WATCH_ROOT_UNAVAILABLE' @{Root=$watch.Root;Error=(Get-CenmErrorText $_)};$watch.LastErrorAt=$now};continue}
             foreach($directory in $directories){
                 $path=[IO.Path]::GetFullPath($directory.FullName)
+                if($state.Dismissed.ContainsKey($path)){continue}
                 $newFolder=$watch.Known.Add($path)
                 $plain=($directory.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}','')
                 if($plain -match '^THUNG\s+0*(\d+)(?=\s|[-_(]|$)'){$number=([string]$Matches[1]).TrimStart('0')}
@@ -383,6 +390,47 @@
             }
         }
     }
+    $setWatchRoot={
+        param([string]$Path)
+        $folder=Get-Item -LiteralPath $Path -ErrorAction Stop
+        if(-not $folder.PSIsContainer){throw 'Hãy chọn thư mục chứa các THÙNG.'}
+        $plain=$folder.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}',''
+        $target=if($plain -match '^THUNG\s+\d+'){$folder.Parent.FullName}else{$folder.FullName}
+        & $watchRoot $target
+        foreach($key in @($state.WatchRoots.Keys)){if($key -ne $target){$state.WatchRoots.Remove($key)}}
+        $watchPath.Text='Thư mục theo dõi: '+$target
+        $note.Text='Đã đổi thư mục theo dõi. Bấm Kiểm tra thùng còn sót để chọn các thùng có sẵn.'
+    }
+    $changeWatch.Add_Click({
+        $picker=New-Object Windows.Forms.FolderBrowserDialog
+        $picker.Description='Chọn thư mục chứa các THÙNG để theo dõi'
+        if($state.WatchRoots.Count -eq 1){$picker.SelectedPath=@($state.WatchRoots.Keys)[0]}
+        try{if($picker.ShowDialog($form) -eq 'OK'){& $setWatchRoot $picker.SelectedPath}}catch{& $showClientError $_}finally{$picker.Dispose()}
+    })
+    $checkPending.Add_Click({
+        try{
+            $roots=@($state.WatchRoots.Keys)
+            if($roots.Count -eq 0){
+                $picker=New-Object Windows.Forms.FolderBrowserDialog
+                try{if($picker.ShowDialog($form) -ne 'OK'){return};$roots=@($picker.SelectedPath);& $watchRoot $picker.SelectedPath}finally{$picker.Dispose()}
+            }
+            $items=@(Get-CenmFolderInventory -Roots $roots -Rows @($grid.Rows))
+            if($items.Count -eq 0){$null=[Windows.Forms.MessageBox]::Show($form,'Không có thùng còn sót trong thư mục đang theo dõi.','CENM');return}
+            $chosen=@(Show-CenmPendingBoxes -Owner $form -Items $items)
+            foreach($item in $chosen){
+                $row=@($grid.Rows | Where-Object {$_.Tag -and [IO.Path]::GetFullPath($_.Tag.Path) -eq $item.Path}) | Select-Object -First 1
+                if(-not $row){$null=& $addBoxes $item.Root $item.Number;$row=@($grid.Rows | Where-Object {$_.Tag -and [IO.Path]::GetFullPath($_.Tag.Path) -eq $item.Path}) | Select-Object -First 1}
+                if([string]$row.Cells['Status'].Value -in @('Đang xử lý','Đang chờ','Đang hoàn tất','Đang hủy','Đã hủy (chưa xác nhận)')){continue}
+                $files=@(Get-CenmScanFiles -Folder $item.Path)
+                $null=Get-CenmFileIndex -Files $files
+                $row.Cells['Uploaded'].Tag=$files.Count;$row.Cells['Uploaded'].Value='0 / '+$files.Count
+                $row.Cells['Status'].Value='Sẵn sàng'
+                $row.Cells['Number'].Tag='auto-queue'
+            }
+            & $scanWatchedRoots -Force
+            & $refreshStarts
+        }catch{& $showClientError $_}
+    })
     $bulk.Add_Click({
         $picker=New-Object Windows.Forms.FolderBrowserDialog
         $picker.Description='Chọn thư mục cha đang chứa nhiều thư mục THÙNG'
@@ -412,10 +460,18 @@
     })
     $add.Add_Click({ $null = $grid.Rows.Add('','Bấm để chọn thư mục...','Chưa chọn','—','Xem Chrome');& $refreshStarts })
     $remove.Add_Click({
-        foreach ($row in @($grid.SelectedRows)) {
+        $targets=@($grid.Rows | Where-Object {$_.Cells['Chosen'].Value -eq $true})
+        if($targets.Count -eq 0){$targets=@($grid.SelectedRows)}
+        foreach ($row in $targets) {
             if ([string]$row.Cells['Status'].Value -in @('Đang xử lý','Đang chờ','Đang hoàn tất','Đang hủy')) { continue }
+            if($row.Tag){
+                $path=[IO.Path]::GetFullPath($row.Tag.Path)
+                $state.Dismissed[$path]=$true
+                foreach($watch in $state.WatchRoots.Values){$watch.Candidates.Remove($path)}
+            }
             $grid.Rows.Remove($row)
         }
+        & $refreshStarts
     })
     $grid.Add_CellClick({
         param($sender,$eventArgs)
