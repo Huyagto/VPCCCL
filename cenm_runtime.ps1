@@ -82,16 +82,34 @@ function Invoke-CenmReadWithRecovery {
             if ($script:CenmUploadInProgress -and (Test-CenmMissingConnection -Record $_)) { throw }
             if (-not (Test-CenmVerificationConnectionError -Record $_)) { throw }
             $attempt++
+            if ($attempt -gt 3) { throw 'Khong the khoi phuc trang sau 3 lan. Da dung; cac file da luu duoc giu nguyen. Xem log de kiem tra.' }
             Write-CenmLog 'READ_RETRY' @{ Attempt = $attempt; Number = $Number; Error = (Get-CenmErrorText $_) }
             if(Get-Command Set-CenmClientStatus -ErrorAction SilentlyContinue){
-                $statusMessage=if($attempt -lt 6){"Mất kết nối CENM. Đang tự khôi phục lần $attempt..."}else{"CENM vẫn báo lỗi. Chương trình tiếp tục đăng xuất, đăng nhập lại và chờ thử lần $attempt; bấm Hủy nếu muốn dừng."}
+                $statusMessage="Mất kết nối CENM. Đang tự khôi phục lần $attempt/3..."
                 Set-CenmClientStatus $statusMessage $script:CenmActiveBoxIndex
             }
-            try { Resolve-CenmVerificationConnection -SessionId $SessionId -Record $_ }
-            catch { Write-CenmLog 'READ_RECOVERY_FAILED' @{Attempt=$attempt;Number=$Number;Error=(Get-CenmErrorText $_)} }
-            # Connection/server failures are transient and must not fail the box.
-            # Keep retrying with a bounded delay; the row Cancel button remains responsive.
-            $delay=if($attempt -lt 6){[Math]::Min(10,2*$attempt)}else{30}
+            $recoveryRecord = $_
+            $recoveryAttempts = 0
+            while ($true) {
+                Assert-CenmNotCancelled
+                $recoveryAttempts++
+                try {
+                    Resolve-CenmVerificationConnection -SessionId $SessionId -Record $recoveryRecord
+                    break
+                } catch {
+                    Write-CenmLog 'READ_RECOVERY_FAILED' @{Attempt=$attempt;Number=$Number;Error=(Get-CenmErrorText $_)}
+                    if (-not (Test-CenmVerificationConnectionError -Record $_)) { throw }
+                    if ($recoveryAttempts -ge 3) { throw 'Khong the khoi phuc trang sau 3 lan. Da dung; cac file da luu duoc giu nguyen. Xem log de kiem tra.' }
+                    $recoveryRecord = $_
+                    # Never run the original operation against a partially restored page.
+                    for ($pause = 0; $pause -lt 5; $pause++) {
+                        Assert-CenmNotCancelled
+                        Start-Sleep -Seconds 1
+                    }
+                }
+            }
+            # Retry transient failures with a bounded budget and responsive Cancel.
+            $delay=2*$attempt
             for($waited=0;$waited -lt $delay;$waited++){
                 Assert-CenmNotCancelled
                 Start-Sleep -Seconds 1

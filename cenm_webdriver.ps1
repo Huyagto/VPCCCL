@@ -102,6 +102,11 @@ $accountSessionMutex = $null
 $accountSessionMutexOwned = $false
 
 function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null) {
+    # Callers retain their session argument across recovery. Route those calls
+    # to the single active session owned by this worker.
+    if ($script:CenmActiveSessionId -and $Path -match '^/session/[^/]+') {
+        $Path = $Path -replace '^/session/[^/]+', ('/session/' + $script:CenmActiveSessionId)
+    }
     $request = @{ Method = $Method; Uri = "$baseUrl$Path"; TimeoutSec = 15 }
     if ($null -ne $Body) {
         $request.ContentType = 'application/json; charset=utf-8'
@@ -112,6 +117,46 @@ function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null) {
         Write-CenmLog 'WEBDRIVER_ERROR' @{ Method = $Method; Path = $Path; Error = (Get-CenmErrorText $_) }
         throw
     }
+}
+
+function Close-CenmOwnedChrome {
+    if ($script:CenmActiveSessionId) {
+        try { $null = Invoke-WebDriver DELETE ('/session/' + $script:CenmActiveSessionId) }
+        catch { Write-CenmLog 'CHROME_SESSION_DELETE_FAILED' @{Error=(Get-CenmErrorText $_)} }
+    }
+    $script:CenmActiveSessionId = $null
+    $owned = $script:CenmOwnedChrome
+    if ($owned) {
+        $process = Get-Process -Id $owned.ProcessId -ErrorAction SilentlyContinue
+        if ($process -and $process.StartTime.ToUniversalTime().Ticks.ToString() -eq $owned.StartedAt) {
+            Stop-Process -Id $process.Id -Force -ErrorAction Stop
+            if (-not $process.WaitForExit(10000)) { throw 'Khong dong duoc Chrome cu; chua mo phien moi.' }
+        }
+    }
+    $script:CenmOwnedChrome = $null
+    $script:CenmBrowsers.Remove([string]$script:CenmActiveBoxIndex)
+    Write-CenmLog 'OWNED_CHROME_CLOSED'
+}
+
+function New-CenmOwnedChrome {
+    Assert-CenmNotCancelled
+    $chromeArguments = if ($StatusPath) { @('--start-minimized','--no-first-run') } else { @('--start-maximized') }
+    $session = Invoke-WebDriver POST '/session' @{
+        capabilities = @{ alwaysMatch = @{
+            browserName = 'chrome'; unhandledPromptBehavior = 'ignore'
+            'goog:chromeOptions' = @{ binary = $chrome; detach = $false; args = @($chromeArguments) }
+        } }
+    }
+    $script:CenmActiveSessionId = $session.sessionId
+    $script:sessionId = $session.sessionId
+    $chromeProcessId = $session.capabilities.'goog:processID'
+    if (-not $chromeProcessId) { throw 'ChromeDriver khong cung cap processID de quan ly Chrome.' }
+    $instance = Get-Process -Id $chromeProcessId -ErrorAction Stop
+    $browser = @{ProcessId=$instance.Id;StartedAt=$instance.StartTime.ToUniversalTime().Ticks.ToString()}
+    $script:CenmOwnedChrome = $browser
+    $script:CenmBrowsers[[string]$script:CenmActiveBoxIndex] = $browser
+    if ($StatusPath) { $null = Set-CenmChromeVisible -Browser $browser -Visible $false }
+    Write-CenmLog 'OWNED_CHROME_STARTED' @{ProcessId=$instance.Id}
 }
 
 function Invoke-CenmLogout {
@@ -216,6 +261,8 @@ function Open-CenmAuthenticatedPage {
     param([string]$SessionId,[switch]$ForceFreshLogin)
     Assert-CenmNotCancelled
     if($ForceFreshLogin){
+        # Cookie deletion on about:blank does not clear the CENM origin.
+        $null = Invoke-WebDriver POST "/session/$SessionId/url" @{ url = 'https://hcm.cenm.vn/login.aspx' }
         try{
             try{
                 $notice=Invoke-WebDriver GET "/session/$SessionId/alert/text"
@@ -350,24 +397,8 @@ try {
         $script:CenmResumeBox = $box
         $script:CenmResumeRow = $null
         Set-CenmClientStatus "Đang mở Chrome cho thùng: $($box.Name)" $index
-    $chromeArguments = if ($StatusPath) { @('--start-minimized','--no-first-run') } else { @('--start-maximized') }
-    $session = Invoke-WebDriver POST '/session' @{
-        capabilities = @{ alwaysMatch = @{
-            browserName = 'chrome'
-            unhandledPromptBehavior = 'ignore'
-            'goog:chromeOptions' = @{ binary = $chrome; detach = $true; args = $chromeArguments }
-        } }
-    }
-    $sessionId = $session.sessionId
-    if ($StatusPath) {
-        $chromeProcessId = $session.capabilities.'goog:processID'
-        if (-not $chromeProcessId) { throw 'ChromeDriver khong cung cap processID de quan ly nut Xem Chrome.' }
-        $chromeInstance = Get-Process -Id $chromeProcessId -ErrorAction Stop
-        $browser = @{ ProcessId = $chromeInstance.Id; StartedAt = $chromeInstance.StartTime.ToUniversalTime().Ticks.ToString() }
-        $script:CenmBrowsers[[string]$index] = $browser
-        $null = Set-CenmChromeVisible -Browser $browser -Visible $false
-        Set-CenmClientStatus "Chrome đang chạy ẩn cho thùng: $($box.Name)" $index
-    }
+    Close-CenmOwnedChrome
+    New-CenmOwnedChrome
     Invoke-CenmReadWithRecovery -SessionId $sessionId -Number $box.Name -Operation {
         Open-CenmAuthenticatedPage -SessionId $sessionId
     }
@@ -412,7 +443,7 @@ try {
     # session and close its Chrome before another row is enabled.
     if($StatusPath -and $sessionId){
         try{$null=Invoke-CenmLogout -SessionId $sessionId -Quiet}catch{Write-CenmLog 'FINAL_LOGOUT_FAILED' @{Error=(Get-CenmErrorText $_)}}
-        try{$null=Invoke-WebDriver DELETE "/session/$sessionId"}catch{Write-CenmLog 'FINAL_SESSION_CLOSE_FAILED' @{Error=(Get-CenmErrorText $_)}}
+        try{Close-CenmOwnedChrome}catch{Write-CenmLog 'FINAL_SESSION_CLOSE_FAILED' @{Error=(Get-CenmErrorText $_)}}
     }
     if ($driverProcess -and -not $driverProcess.HasExited) {
         Stop-Process -Id $driverProcess.Id -ErrorAction SilentlyContinue

@@ -7,6 +7,7 @@ function Write-CenmLog { param($Event,$Data) }
 function Set-CenmClientStatus { param($Message,$Index) }
 function Start-Sleep { param($Seconds,$Milliseconds) }
 $script:steps = [Collections.Generic.List[string]]::new()
+$script:window = 'menu'
 function Throw-UnexpectedConnectionAlert {
     $record=[Management.Automation.ErrorRecord]::new([Exception]::new('unexpected alert open'),'alert','NotSpecified',$null)
     $record.ErrorDetails=[Management.Automation.ErrorDetails]::new('{"value":{"error":"unexpected alert open","data":{"text":"Lỗi đường truyền"}}}')
@@ -14,6 +15,7 @@ function Throw-UnexpectedConnectionAlert {
 }
 function Invoke-WebDriver {
     param($Method,$Path,$Body)
+    if ($Path.EndsWith('/window/handles')) { return @('menu','dossier') }
     if ($Path.EndsWith('/alert/text')) {
         if ($script:noticeCount -gt 0) { return 'Chưa khai báo kết nối' }
         $errorRecord = [Management.Automation.ErrorRecord]::new([Exception]::new('no such alert'),'alert','NotSpecified',$null)
@@ -27,12 +29,14 @@ function Invoke-WebDriver {
     }
     if ($Path.EndsWith('/cookie') -and $Method -eq 'DELETE') { $script:steps.Add('cookies'); return }
     if ($Path.EndsWith('/window/new')) { $script:steps.Add('new'); return @{handle='replacement'} }
-    if ($Path.EndsWith('/window') -and $Method -eq 'GET') { return 'broken' }
+    if ($Path.EndsWith('/window') -and $Method -eq 'GET') { return $script:window }
     if ($Path.EndsWith('/window') -and $Method -eq 'DELETE') { $script:steps.Add('close'); return }
-    if ($Path.EndsWith('/window') -and $Method -eq 'POST') { $script:steps.Add('switch:'+$Body.handle); return }
+    if ($Path.EndsWith('/window') -and $Method -eq 'POST') { $script:window=$Body.handle; $script:steps.Add('switch:'+$Body.handle); return }
     throw "Unexpected command: $Method $Path"
 }
-function Open-CenmAuthenticatedPage { param($SessionId,[switch]$ForceFreshLogin) if(-not $ForceFreshLogin){throw 'Recovery did not request a fresh login'};$script:steps.Add('login') }
+function Open-CenmAuthenticatedPage { param($SessionId,[switch]$ForceFreshLogin) $script:steps.Add('login') }
+function Close-CenmOwnedChrome { $script:steps.Add('close-chrome') }
+function New-CenmOwnedChrome { $script:steps.Add('new-chrome') }
 function Invoke-CenmLogout { param($SessionId) $script:steps.Add('logout');return $true }
 function Set-CenmDateRange { param($SessionId,$NgayBatDau,$NgayKetThuc,$ScanFolder) $script:steps.Add('dates') }
 function Set-CenmAllUsers { param($SessionId) }
@@ -49,11 +53,11 @@ try { Wait-CenmMutationResult -SessionId offline -Kind upload -Number 7414 } cat
 Assert $signalled 'Connection notice did not interrupt callback wait'
 Restart-CenmConnection -SessionId offline
 $firstRecovery=$script:steps -join '|'
-Assert ($firstRecovery -match '^alert\|logout\|alert\|alert\|blank\|login\|dates\|page:3\|row:101$') 'Repeated popup was not closed before login and row resume'
+Assert ($firstRecovery -eq 'alert|close-chrome|new-chrome|login|dates|page:3|row:101') 'Old menu and dossier windows were not stopped before login and row resume'
 Assert ($script:CenmBoxProgress['2'].Uploaded -eq 7) 'Reconnect reset PDF count'
-$script:steps.Clear();$generic=[Management.Automation.ErrorRecord]::new([Exception]::new('The remote server returned an error: (500)'),'http500','NotSpecified',$null)
+$script:noticeCount=0;$script:steps.Clear();$generic=[Management.Automation.ErrorRecord]::new([Exception]::new('The remote server returned an error: (500)'),'http500','NotSpecified',$null)
 Resolve-CenmVerificationConnection -SessionId offline -Record $generic
-Assert (($script:steps -join '|') -eq 'logout|blank|login|dates|page:3|row:101') 'Generic 500 did not stop the broken page, login and restore the row'
+Assert (($script:steps -join '|') -eq 'close-chrome|new-chrome|login|dates|page:3|row:101') 'Generic 500 did not stop the broken pages, login and restore the row'
 foreach($message in @('Lỗi đường truyền','Chưa đăng nhập','Vui lòng đăng nhập lại','Phiên đăng nhập đã hết hạn')){
     $record=[Management.Automation.ErrorRecord]::new([Exception]::new($message),'connection','NotSpecified',$null)
     Assert (Test-CenmVerificationConnectionError -Record $record) "Connection/login notice not classified: $message"

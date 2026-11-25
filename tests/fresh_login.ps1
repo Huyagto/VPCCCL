@@ -49,7 +49,7 @@ Assert (($script:events -join '|') -eq 'ALERT_ACCEPT|LOGOUT_CONNECTION_NOTICE_CL
 $script:events.Clear()
 Open-CenmAuthenticatedPage -SessionId fixture -ForceFreshLogin
 $order=$script:events -join '|'
-Assert ($order.IndexOf('COOKIE_DELETE') -ge 0 -and $order.IndexOf('COOKIE_DELETE') -lt $order.IndexOf('NAVIGATE_LOGIN')) 'Cookies were not cleared before login navigation'
+Assert ($order.IndexOf('COOKIE_DELETE') -gt $order.IndexOf('NAVIGATE_LOGIN') -and $order.IndexOf('COOKIE_DELETE') -lt $order.LastIndexOf('NAVIGATE_LOGIN')) 'Cookies must be cleared on the CENM origin before reloading login'
 Assert ($order -match 'LOGIN_CLICK' -and $order -match 'MENU_CLICK' -and $order -match 'SESSION_COOKIES_CLEARED') 'Fresh login or menu click missing'
 $script:events.Clear();$script:loggedIn=$false;$script:menuAlert='Lỗi đường truyền';$recoverable=$false
 try { Open-CenmAuthenticatedPage -SessionId fixture -ForceFreshLogin } catch { $recoverable=Test-CenmMissingConnection -Record $_ }

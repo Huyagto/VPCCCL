@@ -6,7 +6,7 @@
     $title = 'Không thể hoàn tất thao tác'
     $action = 'Xem chi tiết lỗi và kiểm tra hồ sơ trước khi chạy lại.'
     switch -Regex ($plain) {
-        'chua khai bao ket noi|CENM_RELOGIN_REQUIRED|timeout|timed out|connection|ket noi' {
+        'chua khai bao ket noi|loi duong truyen|CENM_RELOGIN_REQUIRED|timeout|timed out|connection|ket noi' {
             $title = 'Kết nối CENM bị gián đoạn'
             $action = 'Kiểm tra mạng và bấm Xem Chrome ở dòng bị lỗi để kiểm tra đăng nhập.'
             break

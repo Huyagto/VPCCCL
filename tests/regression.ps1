@@ -44,12 +44,13 @@ $result = Invoke-CenmReadWithRecovery test HS1 {
 }
 Assert ($result -eq 'recovered' -and $script:attempts -eq 2) 'Read recovery failed'
 $script:attempts = 0
-$result = Invoke-CenmReadWithRecovery test HS7 {
+$bounded = $false
+try { Invoke-CenmReadWithRecovery test HS7 {
     $script:attempts++
     if ($script:attempts -le 7) { throw 'Lỗi đường truyền' }
     return 'recovered-after-seven'
-}
-Assert ($result -eq 'recovered-after-seven' -and $script:attempts -eq 8) 'Read recovery still stopped after six attempts'
+} } catch { $bounded = $_.Exception.Message -match 'sau 3 lan' }
+Assert ($bounded -and $script:attempts -eq 4) 'Repeated read failure did not stop after three recovery attempts'
 
 $script:scenario = 'lost-upload-response'
 $script:sends = 0

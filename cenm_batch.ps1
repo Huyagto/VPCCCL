@@ -437,6 +437,28 @@ function Test-CenmMissingConnection {
     return (Test-CenmRecoverableConnectionText -Text $text)
 }
 
+function Select-CenmLiveWindow {
+    param([string]$SessionId)
+    $handles = @(Invoke-WebDriver GET "/session/$SessionId/window/handles")
+    if ($handles.Count -eq 0) { throw 'Chrome khong con cua so hoat dong. Hay mo lai phien xu ly.' }
+    try {
+        $current = Invoke-WebDriver GET "/session/$SessionId/window"
+        if ($current -in $handles) { return }
+    } catch {
+        if ($_.ErrorDetails.Message -notmatch 'no such window') { throw }
+    }
+    foreach ($handle in $handles) {
+        try {
+            $null = Invoke-WebDriver POST "/session/$SessionId/window" @{handle=$handle}
+            Write-CenmLog 'RECOVERY_LIVE_WINDOW_SELECTED' @{}
+            return
+        } catch {
+            if ($_.ErrorDetails.Message -notmatch 'no such window') { throw }
+        }
+    }
+    throw 'Chrome khong con cua so hoat dong. Hay mo lai phien xu ly.'
+}
+
 function Reset-CenmBrokenPage {
     param([string]$SessionId,[int]$MaxAttempts=12)
     # A CENM page with a failed token can recreate "Lỗi đường truyền" as soon
@@ -444,6 +466,7 @@ function Reset-CenmBrokenPage {
     # so the page's timers can no longer reopen it.
     for($attempt=1;$attempt -le $MaxAttempts;$attempt++){
         Assert-CenmNotCancelled
+        Select-CenmLiveWindow -SessionId $SessionId
         try{
             $notice=Invoke-WebDriver GET "/session/$SessionId/alert/text"
             if(-not (Test-CenmRecoverableConnectionText -Text $notice)){
@@ -476,11 +499,10 @@ function Restart-CenmConnection {
     param([string]$SessionId)
     Write-CenmLog 'RELOGIN_STARTED'
     Set-CenmClientStatus 'Mất kết nối CENM. Đang đăng xuất rồi đăng nhập lại...' $script:CenmActiveBoxIndex
-    $loggedOut = Invoke-CenmLogout -SessionId $SessionId
-    Write-CenmLog 'RELOGIN_LOGOUT_STAGE_COMPLETED' @{LoggedOut=[bool]$loggedOut}
-    if($loggedOut){Start-Sleep -Milliseconds 500}
-    Reset-CenmBrokenPage -SessionId $SessionId
-    Open-CenmAuthenticatedPage -SessionId $SessionId -ForceFreshLogin
+    Close-CenmOwnedChrome
+    Start-Sleep -Milliseconds 500
+    New-CenmOwnedChrome
+    Open-CenmAuthenticatedPage -SessionId $SessionId
     if ($script:CenmResumeBox) {
         $box = $script:CenmResumeBox
         $dateFrom=if($script:CenmResumeDateFrom){$script:CenmResumeDateFrom}elseif($script:CenmResumeRow -and $script:CenmResumeRow.DateFrom){$script:CenmResumeRow.DateFrom}else{$box.NgayBatDau}
@@ -570,10 +592,8 @@ function Test-CenmUploadedFiles {
                 Click-CenmNotarizationTab -SessionId $SessionId
                 $currentDateKey=$rowDateKey;$currentPage=-1
             }
-            if ($currentPage -ne $row.Page) {
-                $null = Set-CenmListPage -SessionId $SessionId -Page $row.Page
-                $currentPage = $row.Page
-            }
+            $null = Set-CenmListPage -SessionId $SessionId -Page $row.Page
+            $currentPage = $row.Page
             Select-CenmDossierRow -SessionId $SessionId -RowId $row.Id -ForceReload:$forceReload
             $soCC = Get-CenmSelectedCC -SessionId $SessionId -RowId $row.Id
             if ($null -ne $expected) {
@@ -683,9 +703,7 @@ function Invoke-CenmSequentialFiles {
         $script:CenmResumeRow = $row
         $script:CenmContext = @{ Stage = 'PROCESS_ROW'; RowId = $row.Id; Number = $row.Number; Folder = $Folder }
         $soCC = Invoke-CenmReadWithRecovery -SessionId $SessionId -Number $row.Number -Operation {
-        if ($currentPage -ne $row.Page) {
-            $null = Set-CenmListPage -SessionId $SessionId -Page $row.Page
-        }
+        $null = Set-CenmListPage -SessionId $SessionId -Page $row.Page
         Select-CenmDossierRow -SessionId $SessionId -RowId $row.Id -ForceReload
         Get-CenmSelectedCC -SessionId $SessionId -RowId $row.Id
         }

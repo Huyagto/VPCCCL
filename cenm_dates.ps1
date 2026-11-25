@@ -93,11 +93,13 @@ return idle(window);
 '@
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     do {
+        Assert-CenmNotCancelled
         $idle = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{ script = $script; args = @() }
         if ($idle) { return }
         Start-Sleep -Milliseconds 500
     } while ((Get-Date) -lt $deadline)
-    throw 'Trang chua xu ly xong viec tai du lieu sau khi doi ngay.'
+    Write-CenmLog 'PAGE_IDLE_TIMEOUT' @{ WaitSeconds = $WaitSeconds }
+    throw "CENM_RELOGIN_REQUIRED: Trang CENM chua tai xong sau $WaitSeconds giay. Can khoi phuc phien va doi chieu file da luu."
 }
 
 function Set-CenmAllUsers {
