@@ -35,9 +35,20 @@ function Switch-CenmDossierWindow {
 
 function Get-CenmBox {
     param(
-        [Parameter(Mandatory)][string]$SoThung,
-        [string]$RootPath = 'Y:\File scan cũ\NĂM 2023'
+        [string]$SoThung,
+        [string]$RootPath = 'Y:\File scan cũ\NĂM 2023',
+        [string]$FolderPath,
+        [int]$Year=0
     )
+    if($FolderPath){
+        $selected=Get-Item -LiteralPath $FolderPath -ErrorAction Stop
+        $plain=$selected.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}',''
+        if(-not $selected.PSIsContainer -or $plain -notmatch '^THUNG\s+(\d+)(?=\s|[-_(]|$)'){throw 'Thu muc khong phai THUNG hop le.'}
+        $SoThung=$Matches[1];$RootPath=$selected.Parent.FullName
+        $dateMatch=[regex]::Match($selected.Name,'(?<!\d)\d{1,2}\.\d{1,2}\.(\d{4})(?!\d)')
+        if(-not $dateMatch.Success){throw 'Khong xac dinh duoc nam tu ten thung.'}
+        $Year=[int]$dateMatch.Groups[1].Value
+    }
     $SoThung = $SoThung.Trim()
     if ($SoThung -notmatch '^\d+$') { throw 'Chi nhap so thung, vi du 137.' }
     if (-not (Test-Path -LiteralPath $RootPath -PathType Container)) { throw "Khong truy cap duoc $RootPath" }
@@ -47,6 +58,10 @@ function Get-CenmBox {
     $folders = @(Get-ChildItem -LiteralPath $RootPath -Directory | Where-Object {
         ($_.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', '') -match $pattern
     })
+    if($Year){$folders=@($folders | Where-Object {
+        $match=[regex]::Match($_.Name,'(?<!\d)\d{1,2}\.\d{1,2}\.(\d{4})(?!\d)')
+        $match.Success -and [int]$match.Groups[1].Value -eq $Year
+    })}
     if ($folders.Count -eq 0) { throw "Khong tim thay THUNG $SoThung trong $RootPath" }
     if ($folders.Count -gt 1) { throw "Co nhieu thu muc cung so thung: $(($folders.Name) -join '; ')" }
     $dates = [regex]::Matches($folders[0].Name, '(?<!\d)(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)')
@@ -59,6 +74,7 @@ function Get-CenmBox {
     if ($start -gt $end) { throw 'Khoang ngay trong ten thu muc bi dao nguoc.' }
     return [pscustomobject]@{
         SoThung = $SoThung
+        Year = $start.Year
         Path = $folders[0].FullName
         Name = $folders[0].Name
         NgayBatDau = $start.ToString('dd/MM/yyyy')

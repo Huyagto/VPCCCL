@@ -30,7 +30,7 @@ function Test-CenmClientRowReady {
 }
 
 function Show-CenmBoxChecklist {
-    param($Owner,[string]$FolderRoot,[scriptblock]$OnReady)
+    param($Owner,[string]$FolderRoot,[scriptblock]$OnReady,[switch]$ReturnPaths)
     $folders=@(Get-ChildItem -LiteralPath $FolderRoot -Directory -ErrorAction Stop | Where-Object {
         ($_.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}','') -match '^THUNG\s+\d+(?=\s|[-_(]|$)'
     } | Sort-Object Name)
@@ -69,6 +69,7 @@ function Show-CenmBoxChecklist {
     if($OnReady){$dialog.Add_Shown({& $OnReady $dialog $list $ok $all $none})}
     try{
         if($dialog.ShowDialog($Owner) -ne 'OK'){return ''}
+        if($ReturnPaths){foreach($index in $list.CheckedIndices){$folders[$index].FullName};return}
         $numbers=foreach($index in $list.CheckedIndices){
             $plain=$folders[$index].Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}',''
             if($plain -match '^THUNG\s+(\d+)'){$Matches[1]}

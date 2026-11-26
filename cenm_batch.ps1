@@ -669,7 +669,8 @@ function Test-CenmUploadedFiles {
 
 function Invoke-CenmSequentialFiles {
     param([Parameter(Mandatory)][string]$SessionId, [Parameter(Mandatory)][string]$Folder,
-        [string]$NgayBatDau, [string]$NgayKetThuc, [scriptblock]$OnProgress)
+        [string]$NgayBatDau, [string]$NgayKetThuc, [scriptblock]$OnProgress,
+        [ValidateRange(0,365)][int]$LookBackDays=7)
     $files = @(Get-CenmScanFiles -Folder $Folder)
     if ($OnProgress) { & $OnProgress 0 $files.Count 'Đang tìm hồ sơ' }
     $fileIndex = Get-CenmFileIndex -Files $files
@@ -683,15 +684,18 @@ function Invoke-CenmSequentialFiles {
     if($hasDates){
         $start=ConvertTo-CenmDate $NgayBatDau;$end=ConvertTo-CenmDate $NgayKetThuc
         $passes.Add([pscustomobject]@{DateFrom=$start.ToString('dd/MM/yyyy');DateTo=$end.ToString('dd/MM/yyyy');Fallback=$false})
+        if($LookBackDays -gt 0){
+            $passes.Add([pscustomobject]@{DateFrom=$start.AddDays(-$LookBackDays).ToString('dd/MM/yyyy');DateTo=$start.AddDays(-1).ToString('dd/MM/yyyy');Fallback=$true;Direction='PREVIOUS'})
+        }
         $next=$end.AddDays(1)
-        $passes.Add([pscustomobject]@{DateFrom=$next.ToString('dd/MM/yyyy');DateTo=$next.ToString('dd/MM/yyyy');Fallback=$true})
+        $passes.Add([pscustomobject]@{DateFrom=$next.ToString('dd/MM/yyyy');DateTo=$next.ToString('dd/MM/yyyy');Fallback=$true;Direction='NEXT'})
     }else{$passes.Add([pscustomobject]@{DateFrom='';DateTo='';Fallback=$false})}
     foreach($pass in $passes){
         if($pass.Fallback -and $uploaded.Count -ge $files.Count){break}
         Assert-CenmNotCancelled
         if($pass.DateFrom){
             $script:CenmResumeRow=$null
-            $phase=if($pass.Fallback){'Đang dò ngày kế tiếp'}else{'Đang tìm hồ sơ'}
+            $phase=if(-not $pass.Fallback){'Đang tìm hồ sơ'}elseif($pass.Direction -eq 'PREVIOUS'){'Đang dò các ngày trước đó'}else{'Đang dò ngày kế tiếp'}
             if($OnProgress){& $OnProgress $uploaded.Count $files.Count $phase}
             Invoke-CenmReadWithRecovery -SessionId $SessionId -Number ($pass.DateFrom+' - '+$pass.DateTo) -Operation {
                 Set-CenmDateRange -SessionId $SessionId -NgayBatDau $pass.DateFrom -NgayKetThuc $pass.DateTo -ScanFolder $Folder
@@ -699,8 +703,8 @@ function Invoke-CenmSequentialFiles {
                 Click-CenmNotarizationTab -SessionId $SessionId
             }
             if($pass.Fallback){
-                Write-Host "Con $($files.Count-$uploaded.Count) PDF chua khop. Tu dong do ngay ke tiep: $($pass.DateFrom)."
-                Write-CenmLog 'NEXT_DAY_SEARCH_STARTED' @{Date=$pass.DateFrom;Missing=($files.Count-$uploaded.Count)}
+                Write-Host "Con $($files.Count-$uploaded.Count) PDF chua khop. $phase : $($pass.DateFrom) - $($pass.DateTo)."
+                Write-CenmLog ($pass.Direction+'_DAY_SEARCH_STARTED') @{Date=$pass.DateFrom;DateTo=$pass.DateTo;Missing=($files.Count-$uploaded.Count)}
             }
         }
         $passPlan=[Collections.Generic.List[object]]::new();$passSeen=[Collections.Generic.HashSet[string]]::new();$page=1
@@ -758,7 +762,7 @@ function Invoke-CenmSequentialFiles {
         Assert-CenmNotCancelled
         }finally{if($rowLock){$rowLock.Dispose()}}
         }
-        if($pass.Fallback){Write-CenmLog 'NEXT_DAY_SEARCH_FINISHED' @{Date=$pass.DateFrom;Uploaded=$uploaded.Count;Total=$files.Count}}
+        if($pass.Fallback){Write-CenmLog ($pass.Direction+'_DAY_SEARCH_FINISHED') @{Date=$pass.DateFrom;DateTo=$pass.DateTo;Uploaded=$uploaded.Count;Total=$files.Count}}
     }
     Write-Host "Da luu $($uploaded.Count)/$($files.Count) PDF khop So CC."
     foreach ($key in $fileIndex.Keys) {

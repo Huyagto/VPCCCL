@@ -1,3 +1,4 @@
+﻿param([switch]$PreviousDayScenario)
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $root=Split-Path $PSScriptRoot -Parent
@@ -29,7 +30,14 @@ try{
  $pdfDirectory=Join-Path $testRoot 'pdf'
  New-Item -ItemType Directory -Path $pdfDirectory -Force|Out-Null
  foreach($name in @('0014-007414-2023-VB.pdf','0014-007415-2023-VB.pdf')){[IO.File]::WriteAllText((Join-Path $pdfDirectory $name),'%PDF-1.4 offline test only')}
- Invoke-CenmSequentialFiles -SessionId $sessionId -Folder $pdfDirectory -NgayBatDau '22/09/2023' -NgayKetThuc '22/09/2023'
+ $scanDate=if($PreviousDayScenario){'23/09/2023'}else{'22/09/2023'}
+ Invoke-CenmSequentialFiles -SessionId $sessionId -Folder $pdfDirectory -NgayBatDau $scanDate -NgayKetThuc $scanDate
+ if($PreviousDayScenario){
+  $events=@(Get-Content -LiteralPath $script:CenmLogPath | ForEach-Object {$_ | ConvertFrom-Json})
+  if(@($events | Where-Object Event -eq 'PREVIOUS_DAY_SEARCH_STARTED').Count -ne 1){throw 'Previous-day search was not run exactly once'}
+  if(@($events | Where-Object Event -eq 'NEXT_DAY_SEARCH_STARTED').Count -ne 0){throw 'Search continued after all PDFs were matched in the past'}
+ }
+ Set-CenmDateRange -SessionId $sessionId -NgayBatDau '23/09/2023' -NgayKetThuc '23/09/2023'
  # Force one duplicate-send attempt to exercise the safety fallback. The code
  # must click "Không đồng ý", keep the existing file and return without hanging.
  $null=Set-CenmListPage -SessionId $sessionId -Page 1

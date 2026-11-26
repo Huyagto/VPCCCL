@@ -289,13 +289,16 @@
         $note.Text=if($editionSlug -eq 'Kiet'){'Kiệt đang canh thư mục; có THÙNG mới Kiệt tự xếp hàng nha!'}else{'Đang theo dõi thư mục cha; THÙNG mới sẽ tự vào hàng chờ.'}
     }
     $addBoxes = {
-        param([string]$FolderRoot,[string]$Selection)
-        $numbers=@(ConvertFrom-CenmBoxSelection -Text $Selection)
+        param([string]$FolderRoot,[string]$Selection,[string[]]$Paths=@())
+        $boxesToAdd=@()
+        if($Paths.Count){$boxesToAdd=@($Paths | ForEach-Object {Get-CenmBox -FolderPath $_})}
+        else{$boxesToAdd=@(ConvertFrom-CenmBoxSelection -Text $Selection | ForEach-Object {Get-CenmBox -SoThung $_ -RootPath $FolderRoot})}
+        if($boxesToAdd.Count -gt 200){throw 'Chỉ được chọn tối đa 200 thùng mỗi lần.'}
         $existing=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         foreach($existingRow in $grid.Rows){if($existingRow.Tag){$null=$existing.Add([IO.Path]::GetFullPath([string]$existingRow.Tag.Path))}}
         $prepared=[Collections.Generic.List[object]]::new()
-        foreach($number in $numbers){
-            $box=Get-CenmBox -SoThung $number -RootPath $FolderRoot
+        foreach($box in $boxesToAdd){
+            $number=$box.SoThung
             $fullPath=[IO.Path]::GetFullPath([string]$box.Path)
             $state.Dismissed.Remove($fullPath)
             if(-not $existing.Add($fullPath)){throw "THÙNG $number đã có trong danh sách."}
@@ -370,7 +373,7 @@
                         $row.Cells['Status'].Value='Sẵn sàng';$row.Cells['Status'].Tag=$null
                         $row.Cells['Status'].ToolTipText='Có PDF mới hoặc được cập nhật trong thư mục.'
                     }else{
-                        $null=& $addBoxes $watch.Root $candidate.Number
+                        $null=& $addBoxes -FolderRoot $watch.Root -Paths @($path)
                         $row=@($grid.Rows|Where-Object{$_.Tag -and [IO.Path]::GetFullPath([string]$_.Tag.Path) -eq $path})|Select-Object -First 1
                     }
                     if(-not $row){throw "Đã phát hiện THÙNG $($candidate.Number) nhưng chưa tạo được dòng."}
@@ -419,7 +422,7 @@
             $chosen=@(Show-CenmPendingBoxes -Owner $form -Items $items)
             foreach($item in $chosen){
                 $row=@($grid.Rows | Where-Object {$_.Tag -and [IO.Path]::GetFullPath($_.Tag.Path) -eq $item.Path}) | Select-Object -First 1
-                if(-not $row){$null=& $addBoxes $item.Root $item.Number;$row=@($grid.Rows | Where-Object {$_.Tag -and [IO.Path]::GetFullPath($_.Tag.Path) -eq $item.Path}) | Select-Object -First 1}
+                if(-not $row){$null=& $addBoxes -FolderRoot $item.Root -Paths @($item.Path);$row=@($grid.Rows | Where-Object {$_.Tag -and [IO.Path]::GetFullPath($_.Tag.Path) -eq $item.Path}) | Select-Object -First 1}
                 if([string]$row.Cells['Status'].Value -in @('Đang xử lý','Đang chờ','Đang hoàn tất','Đang hủy','Đã hủy (chưa xác nhận)')){continue}
                 $files=@(Get-CenmScanFiles -Folder $item.Path)
                 $null=Get-CenmFileIndex -Files $files
@@ -440,9 +443,9 @@
             $folderRoot=$folder.FullName
             $plain=$folder.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}',''
             if($plain -match '^THUNG\s+\d+'){$folderRoot=$folder.Parent.FullName}
-            $selection=Show-CenmBoxChecklist -Owner $form -FolderRoot $folderRoot
-            if([string]::IsNullOrWhiteSpace($selection)){return}
-            $null=& $addBoxes $folderRoot $selection
+            $paths=@(Show-CenmBoxChecklist -Owner $form -FolderRoot $folderRoot -ReturnPaths | Where-Object {$_})
+            if($paths.Count -eq 0){return}
+            $null=& $addBoxes -FolderRoot $folderRoot -Paths $paths
         }catch{& $showClientError $_}
         finally{$picker.Dispose()}
     })
@@ -513,10 +516,15 @@
             $folderRoot = $folder.FullName
             $defaultNumber = [string]$row.Cells[0].Value
             $plain = $folder.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}',''
-            if ($plain -match '^THUNG\s+(\d+)') { $defaultNumber = $Matches[1]; $folderRoot = $folder.Parent.FullName }
-            $number = [Microsoft.VisualBasic.Interaction]::InputBox('Nhập số thùng trong thư mục vừa chọn:','Số thùng',$defaultNumber)
-            if (-not $number) { return }
-            $box = Get-CenmBox -SoThung $number -RootPath $folderRoot
+            if ($plain -match '^THUNG\s+(\d+)') {
+                $box=Get-CenmBox -FolderPath $folder.FullName
+            }else{
+                $paths=@(Show-CenmBoxChecklist -Owner $form -FolderRoot $folderRoot -ReturnPaths | Where-Object {$_})
+                if($paths.Count){$null=& $addBoxes -FolderRoot $folderRoot -Paths $paths}
+                return
+            }
+            $number=$box.SoThung
+            if(@($grid.Rows | Where-Object {$_ -ne $row -and $_.Tag -and $_.Tag.Path -eq $box.Path}).Count){throw 'Thùng này đã có trong danh sách.'}
             $files=@(Get-CenmScanFiles -Folder $box.Path)
             $null=Get-CenmFileIndex -Files $files
             $row.Tag = $box
