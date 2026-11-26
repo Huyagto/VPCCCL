@@ -35,7 +35,7 @@ try{
  if($PreviousDayScenario){
   $events=@(Get-Content -LiteralPath $script:CenmLogPath | ForEach-Object {$_ | ConvertFrom-Json})
   if(@($events | Where-Object Event -eq 'PREVIOUS_DAY_SEARCH_STARTED').Count -ne 1){throw 'Previous-day search was not run exactly once'}
-  if(@($events | Where-Object Event -eq 'NEXT_DAY_SEARCH_STARTED').Count -ne 0){throw 'Search continued after all PDFs were matched in the past'}
+  if(@($events | Where-Object Event -eq 'NEXT_DAY_SEARCH_STARTED').Count -ne 2){throw 'Future search did not check exactly the two closest days'}
  }
  Set-CenmDateRange -SessionId $sessionId -NgayBatDau '23/09/2023' -NgayKetThuc '23/09/2023'
  # Force one duplicate-send attempt to exercise the safety fallback. The code

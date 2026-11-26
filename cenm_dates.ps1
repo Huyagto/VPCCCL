@@ -7,6 +7,20 @@
     return $parsed
 }
 
+function Get-CenmSearchDatePasses {
+    param([string]$NgayBatDau,[string]$NgayKetThuc)
+    $start=ConvertTo-CenmDate $NgayBatDau
+    $end=ConvertTo-CenmDate $NgayKetThuc
+    if($start -gt $end){throw 'Ngay bat dau phai nho hon hoac bang ngay ket thuc.'}
+    [pscustomobject]@{DateFrom=$start.ToString('dd/MM/yyyy');DateTo=$end.ToString('dd/MM/yyyy');Fallback=$false}
+    foreach($direction in @('NEXT','PREVIOUS')){
+        for($offset=1;$offset -le 2;$offset++){
+            $day=if($direction -eq 'NEXT'){$end.AddDays($offset)}else{$start.AddDays(-$offset)}
+            [pscustomobject]@{DateFrom=$day.ToString('dd/MM/yyyy');DateTo=$day.ToString('dd/MM/yyyy');Fallback=$true;Direction=$direction}
+        }
+    }
+}
+
 function Switch-CenmDossierWindow {
     param([Parameter(Mandatory)][string]$SessionId, [int]$WaitSeconds = 60)
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
