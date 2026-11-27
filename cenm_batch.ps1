@@ -621,6 +621,35 @@ function Invoke-CenmResumableUpload {
     } finally { $script:CenmUploadInProgress = $previousUploadState }
 }
 
+function Confirm-CenmSavedDossierFile {
+    param([string]$SessionId,$Row,[string]$FilePath,[string]$ExpectedSoCC)
+    Invoke-CenmReadWithRecovery -SessionId $SessionId -Number $Row.Number -Operation {
+        for($read=0;$read -lt 2;$read++){
+            if($read -gt 0){
+                Select-CenmDossierRow -SessionId $SessionId -RowId $Row.Id -ForceReload
+                Click-CenmNotarizationTab -SessionId $SessionId
+            }
+            try{
+                $cc=Get-CenmSelectedCC -SessionId $SessionId -RowId $Row.Id
+                if((Get-CenmCCKey $cc) -ne $ExpectedSoCC){
+                    if($read -eq 0){continue}
+                    throw 'So CC khong khop PDF vua xu ly; chua xac nhan file.'
+                }
+                $check=Get-CenmAttachmentVerification -SessionId $SessionId -RowId $Row.Id -FilePath $FilePath
+            }catch{
+                # The upload callback can still be reloading the same dossier.
+                if($read -eq 0 -and (Get-CenmErrorText $_) -match 'Ho so dang chon da thay doi'){continue}
+                throw
+            }
+            if($check.ok -and @($check.wrongNames).Count -eq 0){
+                Write-CenmLog 'UPLOAD_VERIFIED_IMMEDIATELY' @{RowId=$Row.Id;CC=$ExpectedSoCC;File=$FilePath;Parts=$check.partCount}
+                return
+            }
+        }
+        throw 'Chua xac minh duoc file vua xu ly sau khi tai lai ho so. Khong tu upload lai; hay kiem tra tep dinh kem.'
+    }
+}
+
 function Test-CenmUploadedFiles {
     param([string]$SessionId, [object[]]$Plan, [hashtable]$ExpectedByRow, [string]$ReportPath)
     Write-Host 'BAT DAU LUOT 2: kiem tra lai tung ho so, khong upload lai.'
@@ -716,11 +745,10 @@ function Invoke-CenmSequentialFiles {
     $files = @(Get-CenmScanFiles -Folder $Folder)
     if ($OnProgress) { & $OnProgress 0 $files.Count 'Đang tìm hồ sơ' }
     $fileIndex = Get-CenmFileIndex -Files $files
-    $plan = [Collections.Generic.List[object]]::new()
     $seen = [Collections.Generic.HashSet[string]]::new()
     $log = Join-Path $script:CenmReportDirectory ('cenm-upload-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.csv')
+    $report = Join-Path $script:CenmReportDirectory ('cenm-check-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.csv')
     $uploaded = [Collections.Generic.HashSet[string]]::new()
-    $expectedByRow = @{}
     $passes=[Collections.Generic.List[object]]::new()
     $hasDates=(-not [string]::IsNullOrWhiteSpace($NgayBatDau)) -and (-not [string]::IsNullOrWhiteSpace($NgayKetThuc))
     if($hasDates){
@@ -754,7 +782,7 @@ function Invoke-CenmSequentialFiles {
                 if(-not $seen.Add($id)){continue}
                 $dateKey=if($pass.DateFrom){$pass.DateFrom+'|'+$pass.DateTo}else{'current'}
                 $row=[pscustomobject]@{Page=$page;Id=$id;Number=$item.number;DateFrom=$pass.DateFrom;DateTo=$pass.DateTo;Folder=$Folder;LookupKey=($dateKey+'|'+$id)}
-                $passPlan.Add($row);$plan.Add($row)
+                $passPlan.Add($row)
             }
             $page++
         }while($page -le $state.total)
@@ -789,9 +817,16 @@ function Invoke-CenmSequentialFiles {
         Write-CenmLog 'ROW_MATCHED' @{ CC = $soCC; File = $file.FullName }
         Write-Host "[$($index + 1)/$($passPlan.Count)] So CC $soCC <- $($file.Name)"
         Invoke-CenmResumableUpload -SessionId $SessionId -Row $row -File $file -ExpectedSoCC $key
+        try{Confirm-CenmSavedDossierFile -SessionId $SessionId -Row $row -FilePath $file.FullName -ExpectedSoCC $key}
+        catch{
+            [pscustomobject]@{RowId=$row.Id;Number=$row.Number;SoCC=$soCC;File=$file.FullName;Status='FAIL';Detail=(Get-CenmErrorText $_)} |
+                Export-Csv -LiteralPath $report -Append -NoTypeInformation -Encoding UTF8
+            throw
+        }
+        [pscustomobject]@{RowId=$row.Id;Number=$row.Number;SoCC=$soCC;File=$file.FullName;Status='PASS';Detail='Da xac minh ngay sau khi xu ly file.'} |
+            Export-Csv -LiteralPath $report -Append -NoTypeInformation -Encoding UTF8
         $null = $uploaded.Add($key)
         if ($OnProgress) { & $OnProgress $uploaded.Count $files.Count 'Đang upload' }
-        $expectedByRow[$row.LookupKey] = @{ Key = $key; File = $file.FullName }
         [pscustomobject]@{
             Time = (Get-Date -Format 's'); RowId = $row.Id; Number = $row.Number; SoCC = $soCC; File = $file.FullName; Status = 'OK'
         } | Export-Csv -LiteralPath $log -Append -NoTypeInformation -Encoding UTF8
@@ -805,10 +840,7 @@ function Invoke-CenmSequentialFiles {
         if (-not $uploaded.Contains($key)) { Write-Host "PDF chua co ho so khop So CC: $($fileIndex[$key].Name)" }
     }
     if ($uploaded.Count -gt 0) { Write-Host "Nhat ky: $log" }
-    $report = Join-Path $script:CenmReportDirectory ('cenm-check-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.csv')
     $missingCount = Confirm-CenmBoxComplete -FileIndex $fileIndex -Uploaded $uploaded -ReportPath $report -ReportOnly
-    if ($OnProgress) { & $OnProgress $uploaded.Count $files.Count 'Đang kiểm tra' }
-    Test-CenmUploadedFiles -SessionId $SessionId -Plan $plan.ToArray() -ExpectedByRow $expectedByRow -ReportPath $report
     if ($missingCount -gt 0) { throw "Con $missingCount PDF chua xu ly. Khong chuyen thung. Xem bao cao: $report" }
     Write-CenmLog 'BOX_COMPLETE' @{ Files = $uploaded.Count; Report = $report }
 }

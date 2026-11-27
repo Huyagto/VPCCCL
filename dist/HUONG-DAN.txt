@@ -1,6 +1,6 @@
-﻿CENM Scan v1.1.36 - Windows 64-bit
+﻿CENM Scan v1.1.37 - Windows 64-bit
 
-1. Mở CENMScan-v1.1.36.exe, nhập tài khoản và mật khẩu.
+1. Mở CENMScan-v1.1.37.exe, nhập tài khoản và mật khẩu.
 2. Chọn nhiều thùng bằng tên thư mục đầy đủ. Thùng cùng số khác năm có thể nằm chung thư mục scan.
 3. Bấm Bắt đầu hoặc Bắt đầu đã chọn. Các thùng chạy lần lượt theo một phiên tài khoản.
 4. Đổi thư mục theo dõi bằng nút cạnh đường dẫn. PDF mới chờ ổn định 10 giây rồi tự xếp hàng.
@@ -16,3 +16,5 @@ Lịch sử nằm tại %LOCALAPPDATA%\CENMScan\history và được giữ khi �
 Bản này có sẵn ChromeDriver 158.0.8127. Driver cho nhánh Chrome khác được tải và lưu dùng chung một lần; nếu tải lỗi, thông báo ghi rõ bước và địa chỉ để kiểm tra kết nối.
 
 Văn bản dài tách thành _1, _2... được nhận diện cùng PDF gốc. Đã có phần tách nhưng chưa đủ dấu hiệu lưu: app báo kiểm tra, không upload lại. Các dòng trùng cũ cần xử lý riêng trên CENM.
+
+Mỗi file được xác minh ngay trước khi tăng bộ đếm. Đủ tổng PDF là hoàn thành, không quét lại toàn bộ thùng. File chưa rõ kết quả được tải lại hồ sơ để kiểm tra; không gửi lại trong bước xác minh.

@@ -32,6 +32,9 @@ try{
  foreach($name in @('0014-007414-2023-VB.pdf','0014-007415-2023-VB.pdf')){[IO.File]::WriteAllText((Join-Path $pdfDirectory $name),'%PDF-1.4 offline test only')}
  $scanDate=if($PreviousDayScenario){'23/09/2023'}else{'22/09/2023'}
  Invoke-CenmSequentialFiles -SessionId $sessionId -Folder $pdfDirectory -NgayBatDau $scanDate -NgayKetThuc $scanDate
+ $verificationEvents=@(Get-Content -LiteralPath $script:CenmLogPath | ForEach-Object {$_ | ConvertFrom-Json})
+ if(@($verificationEvents | Where-Object Event -eq 'UPLOAD_VERIFIED_IMMEDIATELY').Count -ne 2){throw 'Both PDFs were not immediately verified'}
+ if(@($verificationEvents | Where-Object Event -eq 'VERIFY_ROW').Count -ne 0){throw 'Full final verification sweep still ran'}
  if($PreviousDayScenario){
   $events=@(Get-Content -LiteralPath $script:CenmLogPath | ForEach-Object {$_ | ConvertFrom-Json})
   if(@($events | Where-Object Event -eq 'PREVIOUS_DAY_SEARCH_STARTED').Count -ne 1){throw 'Previous-day search was not run exactly once'}

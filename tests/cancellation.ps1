@@ -44,6 +44,7 @@ try{
     function Set-CenmListPage {param($SessionId,$Page)@{total=1;rows=@(@{id='1';number='HS1'},@{id='2';number='HS2'})}}
     function Select-CenmDossierRow {param($SessionId,$RowId,[switch]$ForceReload)}
     function Get-CenmSelectedCC {param($SessionId,$RowId)if($RowId -eq '1'){'007414'}else{'007415'}}
+    function Get-CenmAttachmentVerification {param($SessionId,$RowId,$FilePath) @{ok=$true;wrongNames=@()}}
     $script:processed=0
     function Invoke-CenmResumableUpload {param($SessionId,$Row,$File,$ExpectedSoCC)$script:processed++;[IO.File]::WriteAllText($env:CENM_CANCEL_FILE,'cancel')}
     $caught=$null
