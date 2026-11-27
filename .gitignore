@@ -3,6 +3,10 @@
 /logs/
 /tests/browser-results/logs/
 /tests/results/logs/
+/tests/results/
+/tests/browser-results/
+/output/diagnostics/
+__pycache__/
 
 # Local credentials and work queues must stay on the user's machine.
 credentials.xml

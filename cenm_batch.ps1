@@ -530,8 +530,9 @@ function Restart-CenmConnection {
     Open-CenmAuthenticatedPage -SessionId $SessionId
     if ($script:CenmResumeBox) {
         $box = $script:CenmResumeBox
-        $dateFrom=if($script:CenmResumeDateFrom){$script:CenmResumeDateFrom}elseif($script:CenmResumeRow -and $script:CenmResumeRow.DateFrom){$script:CenmResumeRow.DateFrom}else{$box.NgayBatDau}
-        $dateTo=if($script:CenmResumeDateTo){$script:CenmResumeDateTo}elseif($script:CenmResumeRow -and $script:CenmResumeRow.DateTo){$script:CenmResumeRow.DateTo}else{$box.NgayKetThuc}
+        $dateFrom=if($script:CenmResumeRow -and $script:CenmResumeRow.DateFrom){$script:CenmResumeRow.DateFrom}elseif($script:CenmResumeDateFrom){$script:CenmResumeDateFrom}else{$box.NgayBatDau}
+        $dateTo=if($script:CenmResumeRow -and $script:CenmResumeRow.DateTo){$script:CenmResumeRow.DateTo}elseif($script:CenmResumeDateTo){$script:CenmResumeDateTo}else{$box.NgayKetThuc}
+        Write-CenmLog 'RELOGIN_RESTORE_POSITION' @{DateFrom=$dateFrom;DateTo=$dateTo;RowId=$script:CenmResumeRow.Id;Page=$script:CenmResumeRow.Page}
         Set-CenmDateRange -SessionId $SessionId -NgayBatDau $dateFrom -NgayKetThuc $dateTo -ScanFolder $box.Path
         Set-CenmAllUsers -SessionId $SessionId
         Click-CenmNotarizationTab -SessionId $SessionId
@@ -605,7 +606,8 @@ function Test-CenmUploadedFiles {
         $lookupKey=if($row.LookupKey){$row.LookupKey}else{[string]$row.Id}
         $expected = $ExpectedByRow[$lookupKey]
         $attempt = 0
-        $forceReload = $false
+        $forceReload = $true
+        if($null -eq $expected){continue}
         do {
         Assert-CenmNotCancelled
         $retry = $false
@@ -625,6 +627,14 @@ function Test-CenmUploadedFiles {
                 if ((Get-CenmCCKey $soCC) -ne $expected.Key) { throw 'So CC khong khop PDF da gui.' }
                 Click-CenmNotarizationTab -SessionId $SessionId
                 $result = Get-CenmAttachmentVerification -SessionId $SessionId -RowId $row.Id -FilePath $expected.File
+                if(-not $result.ok -and @($result.wrongNames).Count -eq 0){
+                    # A list/date change can leave stale attachment data. Read the
+                    # saved dossier once more without resending its PDF.
+                    Write-CenmLog 'VERIFY_ATTACHMENT_REFRESH' @{RowId=$row.Id;DateFrom=$row.DateFrom;DateTo=$row.DateTo}
+                    Select-CenmDossierRow -SessionId $SessionId -RowId $row.Id -ForceReload
+                    Click-CenmNotarizationTab -SessionId $SessionId
+                    $result=Get-CenmAttachmentVerification -SessionId $SessionId -RowId $row.Id -FilePath $expected.File
+                }
                 if (@($result.wrongNames).Count -gt 0) {
                     throw "Van con dinh kem sai So CC sau khi xu ly: $($result.wrongNames -join '; ')."
                 }
@@ -642,8 +652,9 @@ function Test-CenmUploadedFiles {
                 $forceReload = $true
                 $retry = $true
                 Write-Host "Tam dung kiem tra ho so $($row.Number): loi ket noi, khong danh dau ho so sai."
+                if($attempt -ge 3){throw}
                 try { Resolve-CenmVerificationConnection -SessionId $SessionId -Record $_ }
-                catch { Write-CenmLog 'VERIFY_RECOVERY_FAILED' @{Attempt=$attempt;RowId=$row.Id;Error=(Get-CenmErrorText $_)} }
+                catch { Write-CenmLog 'VERIFY_RECOVERY_FAILED' @{Attempt=$attempt;RowId=$row.Id;Error=(Get-CenmErrorText $_)};throw }
                 $delay=if($attempt -lt 6){[Math]::Min(10,2*$attempt)}else{30}
                 for($waited=0;$waited -lt $delay;$waited++){
                     Assert-CenmNotCancelled

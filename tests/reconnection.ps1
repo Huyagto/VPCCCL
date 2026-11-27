@@ -39,7 +39,7 @@ function Close-CenmOwnedChrome { $script:steps.Add('close-chrome') }
 function New-CenmOwnedChrome { $script:steps.Add('new-chrome') }
 function Reload-CenmConnectionPage { param($SessionId) $script:steps.Add('reload') }
 function Invoke-CenmLogout { param($SessionId) $script:steps.Add('logout');return $true }
-function Set-CenmDateRange { param($SessionId,$NgayBatDau,$NgayKetThuc,$ScanFolder) $script:steps.Add('dates') }
+function Set-CenmDateRange { param($SessionId,$NgayBatDau,$NgayKetThuc,$ScanFolder) $script:restoredDates=@($NgayBatDau,$NgayKetThuc);$script:steps.Add('dates') }
 function Set-CenmAllUsers { param($SessionId) }
 function Click-CenmNotarizationTab { param($SessionId) }
 function Set-CenmListPage { param($SessionId,$Page) $script:steps.Add("page:$Page") }
@@ -86,3 +86,9 @@ $failed=$false
 try { Invoke-CenmResumableUpload -SessionId offline -Row $script:CenmResumeRow -File @{FullName='offline.pdf'} -ExpectedSoCC 7414 } catch { $failed=$true }
 Assert ($failed -and $script:sends -eq 4) 'Repeated connection failures did not stop after bounded retries'
 'PASS: repeated connection popup quarantine, login, page/row restoration, saved-file check, PDF count preservation, bounded retries.'
+$script:CenmResumeDateFrom='09/01/2020';$script:CenmResumeDateTo='09/01/2020'
+$script:CenmResumeRow=@{Page=2;Id='past-row';DateFrom='08/01/2020';DateTo='08/01/2020'}
+Restart-CenmConnection -SessionId offline
+Assert (($script:restoredDates -join ',') -eq '08/01/2020,08/01/2020') 'Recovery used stale date filter instead of current dossier date'
+Assert (($script:steps -join '|').EndsWith('page:2|row:past-row')) 'Recovery did not restore past-day page and row'
+'PASS: reconnect resumes the exact past-day dossier and page despite stale filter dates.'

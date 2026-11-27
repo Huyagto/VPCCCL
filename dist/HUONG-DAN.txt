@@ -1,43 +1,14 @@
-﻿CENM Scan v1.1.18 - Windows 64-bit (dựa trên v1.1.2)
+﻿CENM Scan v1.1.33 - Windows 64-bit
 
-1. Đóng bản cũ, mở CENMScan-v1.1.18.exe.
-2. Nhập tài khoản và mật khẩu trên client. Có thể chọn Ghi nhớ đăng nhập.
-3. Bấm Chọn nhiều thùng, chọn thư mục cha đang chứa các thư mục THÙNG rồi nhập danh sách như 37, 40, 42-45. Tối đa 200 thùng mỗi lần. Có thể bấm từng dòng nếu chỉ chọn một thùng.
-   Sau đó app tiếp tục theo dõi thư mục cha. THÙNG mới tạo/đổi tên sẽ được chờ PDF ổn định khoảng 10 giây rồi tự thêm và tự xếp hàng. Các thư mục cũ không được tự thêm ngoài danh sách đã chọn.
-4. Bấm Bắt đầu tại dòng đầu tiên. Trong lúc thùng đang chạy, nút của dòng khác đổi thành Xếp hàng; có thể bấm nhiều dòng để chúng tự chạy lần lượt.
-5. Theo dõi trạng thái và số PDF đã upload / tổng ngay trên từng dòng.
-6. Bấm Hủy tại dòng đang chạy để dừng trước file kế tiếp. Chương trình vẫn chờ xác nhận file đang gửi, giữ nguyên các file đã lưu và số đếm.
-7. Chrome chạy ẩn. Chỉ dòng đang xử lý và đã mở Chrome mới bật nút Xem Chrome / Ẩn Chrome. Dòng đang xếp hàng, chưa chạy hoặc đã kết thúc sẽ khóa nút này.
-8. Bấm Lịch sử thùng để lọc theo số thùng/thư mục, kết quả và khoảng ngày. Bấm Bỏ lọc để xem lại tất cả.
+1. Mở CENMScan-v1.1.33.exe, nhập tài khoản và mật khẩu.
+2. Chọn nhiều thùng bằng tên thư mục đầy đủ. Thùng cùng số khác năm có thể nằm chung thư mục scan.
+3. Bấm Bắt đầu hoặc Bắt đầu đã chọn. Các thùng chạy lần lượt theo một phiên tài khoản.
+4. Đổi thư mục theo dõi bằng nút cạnh đường dẫn. PDF mới chờ ổn định 10 giây rồi tự xếp hàng.
+5. Kiểm tra thùng còn sót đối chiếu lịch sử và hàng đợi để tìm các thùng chưa chọn/chưa chạy.
+6. Thùng hoàn thành tự rời hàng chờ và giữ trong Lịch sử thùng. Thùng lỗi được ghi lại rồi chuyển sang thùng kế tiếp.
+7. Tích thùng lỗi/đã hủy rồi bấm Bỏ thùng đã chọn để dọn danh sách. Muốn bỏ thùng đang chờ/chạy, hủy và đợi kết thúc trước.
+8. Khi lỗi đường truyền, app nhận diện cảnh báo, reload, đăng nhập lại và khôi phục ngày/trang/hồ sơ đang xử lý.
+9. Nếu thiếu hồ sơ, dò từng ngày theo +1, -1, +2, -2 quanh khoảng ngày của thùng; đủ PDF thì dừng.
+10. File đã lưu được kiểm tra trước khi gửi. Lượt xác minh tải lại hồ sơ và dữ liệu đính kèm; không tự gửi lại PDF trong bước này.
 
-Tại mọi thời điểm chỉ có một worker/Chrome đăng nhập. Khi thùng hoàn thành,
-bị hủy hoặc gặp lỗi, chương trình logout và đóng Chrome của worker đó rồi mới
-chạy thùng kế tiếp trong hàng đợi. Khóa tài khoản dùng chung giữa các cửa sổ
-ứng dụng trên cùng máy để tránh tạo hai token CENM.
-
-Khi gặp lỗi kết nối, HTTP 500, “Lỗi đường truyền”, chưa đăng nhập,
-phiên đăng nhập hết hạn hoặc chưa khai báo kết nối trong lúc đọc/kiểm tra,
-chương trình tự đóng cảnh báo, thử đăng xuất CENM, chuyển tab lỗi sang trang trắng
-để dừng mã tạo popup, xóa cookie rồi đăng nhập lại bằng tài khoản đã lưu và trở về
-đúng ngày, trang, dòng. Nếu popup xuất hiện lại ngay sau khi bấm OK, chương trình
-tự đóng tiếp trong vòng lặp có giới hạn; ứng dụng không chờ popup vô hạn.
-Không còn hộp Retry/Cancel và không dừng cứng sau 6 lần. Nếu CENM vẫn lỗi,
-chương trình tiếp tục chờ tối đa 30 giây, đăng xuất/đăng nhập lại và thử tiếp
-cho đến khi thành công hoặc người dùng bấm Hủy. Chương trình không tự gửi lại
-thao tác xóa hoặc upload đang chờ xác nhận.
-
-Nếu quét hết ngày của thùng mà vẫn còn PDF chưa tìm thấy hồ sơ,
-chương trình tự chuyển sang ngày kế tiếp và tiếp tục dò theo Số CC.
-Lượt kiểm tra cuối tự quay về đúng ngày tương ứng của từng hồ sơ.
-
-Trước khi upload, chương trình kiểm tra văn bản đính kèm của hồ sơ.
-Nếu đúng file đã tồn tại, chương trình bỏ qua và không upload lại.
-Nếu CENM vẫn hiện Cảnh báo đè file, chương trình tự chọn Không đồng ý,
-giữ file cũ rồi xác minh lại; chương trình không tự ghi đè.
-
-Cần Google Chrome, kết nối CENM và quyền truy cập thư mục chứa PDF.
-Lịch sử: %LOCALAPPDATA%\CENMScan\history
-Log client: %LOCALAPPDATA%\CENMScan\logs. Log từng phiên: %LOCALAPPDATA%\CENMScan\queue-...\logs
-Thông tin ghi nhớ đăng nhập được mã hóa bằng tài khoản Windows hiện tại.
-
-Giữ giao diện và cơ chế ẩn Chrome của v1.1.2. Không có bước OCR/review nội dung PDF.
+Lịch sử nằm tại %LOCALAPPDATA%\CENMScan\history và được giữ khi đổi phiên bản EXE.

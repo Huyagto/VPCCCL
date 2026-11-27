@@ -13,8 +13,8 @@ function Get-CenmSearchDatePasses {
     $end=ConvertTo-CenmDate $NgayKetThuc
     if($start -gt $end){throw 'Ngay bat dau phai nho hon hoac bang ngay ket thuc.'}
     [pscustomobject]@{DateFrom=$start.ToString('dd/MM/yyyy');DateTo=$end.ToString('dd/MM/yyyy');Fallback=$false}
-    foreach($direction in @('NEXT','PREVIOUS')){
-        for($offset=1;$offset -le 2;$offset++){
+    for($offset=1;$offset -le 2;$offset++){
+        foreach($direction in @('NEXT','PREVIOUS')){
             $day=if($direction -eq 'NEXT'){$end.AddDays($offset)}else{$start.AddDays(-$offset)}
             [pscustomobject]@{DateFrom=$day.ToString('dd/MM/yyyy');DateTo=$day.ToString('dd/MM/yyyy');Fallback=$true;Direction=$direction}
         }

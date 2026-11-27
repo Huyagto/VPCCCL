@@ -37,11 +37,11 @@ Không lưu mật khẩu trong lịch sử; tùy chọn ghi nhớ đăng nhập 
 
 `powershell -ExecutionPolicy Bypass -File release/build.ps1`
 
-Version hiện tại: **1.1.32**, sửa trực tiếp trên mã nguồn khớp EXE **v1.1.2**.
+Version hiện tại: **1.1.33**, sửa trực tiếp trên mã nguồn khớp EXE **v1.1.2**.
 Giữ giao diện, Chrome chạy ẩn, nút Xem Chrome / Ẩn Chrome và lịch sử của bản đó.
 Không thêm bước OCR/review nội dung PDF; vẫn đối chiếu Số CC và xác nhận file đã lưu trên CENM như v1.1.2.
 Sửa file `VERSION` theo dạng `major.minor.patch`
-khi phát hành. Build tự đặt tên `CENMScan-v1.1.32.exe` và đồng bộ version
+khi phát hành. Build tự đặt tên `CENMScan-v1.1.33.exe` và đồng bộ version
 trong thuộc tính EXE, tiêu đề client và file SHA256 đi kèm.
 
 Các kiểm tra ở thư mục `tests` dùng dữ liệu mô phỏng, không upload lên CENM thật.
@@ -58,4 +58,6 @@ Thùng hoàn thành tự rời hàng chờ sau khi lưu lịch sử. Tích các 
 
 Một thư mục scan có thể chứa THÙNG cùng số của nhiều năm. Chọn theo tên thư mục đầy đủ; năm hồ sơ được lấy từ khoảng ngày trong tên thùng. Chọn nhiều, theo dõi tự động và kiểm tra thùng còn sót đều giữ đúng đường dẫn; chỉ báo trùng số khi cùng năm trong cùng thư mục scan.
 
-Nếu còn PDF chưa khớp sau khoảng ngày chính, app dò từng ngày theo thứ tự +1, +2 sau ngày kết thúc rồi -1, -2 trước ngày bắt đầu. Mỗi lượt chỉ lọc một ngày; dừng khi tìm đủ PDF. Lượt kiểm tra cuối trở lại đúng ngày đã tìm thấy từng hồ sơ.
+Nếu còn PDF chưa khớp sau khoảng ngày chính, app dò từng ngày theo thứ tự +1, -1, +2, -2 quanh khoảng ngày của thùng. Mỗi lượt chỉ lọc một ngày; dừng khi tìm đủ PDF. Lượt kiểm tra cuối trở lại đúng ngày đã tìm thấy từng hồ sơ.
+
+Phục hồi kết nối ưu tiên ngày của hồ sơ đang xử lý và trở lại đúng trang/dòng. Lượt xác minh buộc tải lại hồ sơ, thử đọc lại dữ liệu đính kèm một lần nếu chưa thấy file và bỏ qua hồ sơ không có PDF cần kiểm tra.
