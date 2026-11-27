@@ -16,7 +16,7 @@ $chrome='C:\Program Files\Google\Chrome\Application\chrome.exe'
 $StatusPath=''
 $script:CenmBrowsers=@{}
 $script:CenmActiveBoxIndex=0
-$driver=Get-ChildItem (Join-Path $root '.cenm-driver') -Recurse -Filter chromedriver.exe | Select-Object -First 1
+$driver=Get-ChildItem (Join-Path $root '.cenm-driver') -Recurse -Filter chromedriver.exe | Sort-Object @{Expression={[version]$_.Directory.Parent.Name};Descending=$true} | Select-Object -First 1
 $process=Start-Process $driver.FullName -ArgumentList "--port=$port" -WindowStyle Hidden -PassThru
 try{
     for($i=0;$i -lt 30;$i++){try{$null=Invoke-WebDriver GET '/status';break}catch{Start-Sleep -Milliseconds 200}}

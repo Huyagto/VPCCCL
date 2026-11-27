@@ -8,7 +8,7 @@ $OutputName = 'CENMScan-v' + $version + $(if($EditionSlug){'-'+$EditionSlug}else
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path -LiteralPath $compiler)) { throw 'Khong tim thay C# compiler cua .NET Framework.' }
 $driver = Get-ChildItem -LiteralPath (Join-Path $root '.cenm-driver') -Filter chromedriver.exe -Recurse |
-    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    Sort-Object @{Expression={[version]$_.Directory.Parent.Name};Descending=$true} | Select-Object -First 1
 if (-not $driver) { throw 'Chua co ChromeDriver de dong goi.' }
 $build = $driver.Directory.Parent.Name
 $buildFile = Join-Path $PSScriptRoot 'driver-build.txt'

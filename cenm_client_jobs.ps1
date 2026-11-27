@@ -187,7 +187,7 @@
                     & $refreshStarts
                     if($run.ErrorInfo){
                         $note.Text='Có thùng lỗi (dòng màu đỏ). Đang tiếp tục các thùng còn lại; xem chi tiết hoặc lịch sử để xử lý sau.'
-                        Write-CenmLog 'QUEUE_BOX_FAILED_CONTINUING' @{Box=$row.Tag.Name;Error=$run.ErrorInfo.Message}
+                        Write-CenmLog 'QUEUE_BOX_FAILED_CONTINUING' @{Box=$row.Tag.Name;Error=$run.ErrorInfo.Message;WorkerLog=$run.ErrorInfo.LogPath;Detail=$run.ErrorInfo.Detail;WorkerOutput=(Join-Path $run.RunPath 'stdout.txt');WorkerError=(Join-Path $run.RunPath 'stderr.txt')}
                     }
                 }catch{& $showErrorInfo (New-CenmErrorInfo -Message (Get-CenmErrorText $_))}
             }

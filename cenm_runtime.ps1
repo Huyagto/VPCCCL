@@ -26,6 +26,53 @@ function Write-CenmLog {
     [IO.File]::AppendAllText($script:CenmLogPath, $line + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
 }
 
+function Get-CenmChromeDriver {
+    param([string]$ChromeVersion,[string]$BundledRoot,[string]$CacheRoot)
+    $build=($ChromeVersion.Split('.')[0..2]) -join '.'
+    $relative=Join-Path $build 'chromedriver-win64\chromedriver.exe'
+    $bundled=Join-Path $BundledRoot $relative
+    if(Test-Path -LiteralPath $bundled){return $bundled}
+    $driver=Join-Path $CacheRoot $relative
+    if(Test-Path -LiteralPath $driver){return $driver}
+    $mutex=[Threading.Mutex]::new($false,('Local\CENMChromeDriver-'+$build))
+    $owned=$false
+    try{
+        $deadline=[datetime]::UtcNow.AddSeconds(180)
+        while(-not $owned -and [datetime]::UtcNow -lt $deadline){
+            Assert-CenmNotCancelled
+            try{$owned=$mutex.WaitOne(400)}catch [Threading.AbandonedMutexException]{$owned=$true}
+        }
+        if(-not $owned){throw 'Phien khac dang chuan bi ChromeDriver. Vui long thu lai sau.'}
+        if(Test-Path -LiteralPath $driver){return $driver}
+        [Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $metadataUrl='https://googlechromelabs.github.io/chrome-for-testing/latest-patch-versions-per-build.json'
+        $stage='CHROMEDRIVER_METADATA';$requestUrl=$metadataUrl
+        Write-CenmLog $stage @{ChromeVersion=$ChromeVersion;Url=$requestUrl}
+        if(Get-Command Set-CenmClientStatus -ErrorAction SilentlyContinue){Set-CenmClientStatus "Chrome $ChromeVersion can driver moi. Dang tai thong tin driver..."}
+        $metadata=Invoke-RestMethod -Uri $metadataUrl -TimeoutSec 30
+        $release=$metadata.builds.PSObject.Properties[$build].Value.version
+        if(-not $release -or $release -notmatch '^\d+\.\d+\.\d+\.\d+$'){throw "Khong tim thay ChromeDriver cho Chrome $ChromeVersion."}
+        $requestUrl="https://storage.googleapis.com/chrome-for-testing-public/$release/win64/chromedriver-win64.zip"
+        $stage='CHROMEDRIVER_DOWNLOAD'
+        Write-CenmLog $stage @{ChromeVersion=$ChromeVersion;Url=$requestUrl}
+        if(Get-Command Set-CenmClientStatus -ErrorAction SilentlyContinue){Set-CenmClientStatus 'Dang tai ChromeDriver. Chi tai mot lan cho moi ban Chrome.'}
+        $cache=Join-Path $CacheRoot $build
+        $null=New-Item -ItemType Directory -Path $cache -Force
+        $archive=Join-Path $cache 'driver.zip'
+        try{
+            Invoke-WebRequest -UseBasicParsing -Uri $requestUrl -OutFile $archive -TimeoutSec 120 | Out-Null
+            Expand-Archive -LiteralPath $archive -DestinationPath $cache -Force
+        }finally{if(Test-Path -LiteralPath $archive){Remove-Item -LiteralPath $archive -Force}}
+        if(-not (Test-Path -LiteralPath $driver)){throw 'Driver tai ve khong co chromedriver.exe.'}
+        Write-CenmLog 'CHROMEDRIVER_READY' @{ChromeVersion=$ChromeVersion;Path=$driver}
+        return $driver
+    }catch{
+        if(Test-CenmCancelledRecord $_){throw}
+        Write-CenmLog 'CHROMEDRIVER_SETUP_FAILED' @{Stage=$stage;ChromeVersion=$ChromeVersion;Url=$requestUrl;Error=$_.Exception.Message}
+        throw "Khong chuan bi duoc ChromeDriver cho Chrome $ChromeVersion. Buoc: $stage. Dia chi: $requestUrl. Loi: $($_.Exception.Message)"
+    }finally{if($owned){$mutex.ReleaseMutex()};$mutex.Dispose()}
+}
+
 function Get-CenmErrorText {
     param($Record)
     try {

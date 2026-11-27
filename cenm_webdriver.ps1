@@ -61,34 +61,10 @@ $chrome = @(
 ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (-not $chrome) { throw 'Khong tim thay Google Chrome.' }
 
-# Download the official driver matching the installed Chrome build once.
+# Reuse exact-build bundled/shared drivers before any network access.
 $version = (Get-Item -LiteralPath $chrome).VersionInfo.ProductVersion
-$build = ($version.Split('.')[0..2]) -join '.'
-$cache = Join-Path $PSScriptRoot ".cenm-driver\$build"
-$driverPath = Join-Path $cache 'chromedriver-win64\chromedriver.exe'
-if (-not (Test-Path -LiteralPath $driverPath)) {
-    $driverMutex=[Threading.Mutex]::new($false,('Local\CENMChromeDriver-'+$build))
-    $driverOwned=$false
-    try{
-    $driverDeadline=[datetime]::UtcNow.AddSeconds(180)
-    while(-not $driverOwned -and [datetime]::UtcNow -lt $driverDeadline){
-        Assert-CenmNotCancelled
-        try{$driverOwned=$driverMutex.WaitOne(400)}catch [Threading.AbandonedMutexException]{$driverOwned=$true}
-    }
-    if(-not $driverOwned){throw 'Phien khac dang chuan bi ChromeDriver. Vui long thu lai sau.'}
-    if(-not (Test-Path -LiteralPath $driverPath)){
-    Write-Host "Dang tai ChromeDriver cho Chrome $version (chi lan dau)..."
-    $metadata = Invoke-RestMethod 'https://googlechromelabs.github.io/chrome-for-testing/latest-patch-versions-per-build-with-downloads.json' -TimeoutSec 30
-    $release = $metadata.builds.PSObject.Properties[$build].Value
-    $download = $release.downloads.chromedriver | Where-Object { $_.platform -eq 'win64' } | Select-Object -First 1
-    if (-not $download) { throw "Khong tim thay ChromeDriver cho Chrome $version." }
-    New-Item -ItemType Directory -Path $cache -Force | Out-Null
-    $archive = Join-Path $cache 'driver.zip'
-    Invoke-WebRequest -UseBasicParsing -Uri $download.url -OutFile $archive -TimeoutSec 120
-    Expand-Archive -LiteralPath $archive -DestinationPath $cache -Force
-    }
-    }finally{if($driverOwned){$driverMutex.ReleaseMutex()};$driverMutex.Dispose()}
-}
+$driverCacheRoot=if($env:CENM_DATA_DIR){$env:CENM_DATA_DIR}else{Join-Path $env:LOCALAPPDATA 'CENMScan'}
+$driverPath=Get-CenmChromeDriver -ChromeVersion $version -BundledRoot (Join-Path $PSScriptRoot '.cenm-driver') -CacheRoot (Join-Path $driverCacheRoot 'drivers')
 
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 Assert-CenmNotCancelled
