@@ -37,11 +37,11 @@ Không lưu mật khẩu trong lịch sử; tùy chọn ghi nhớ đăng nhập 
 
 `powershell -ExecutionPolicy Bypass -File release/build.ps1`
 
-Version hiện tại: **1.1.34**, sửa trực tiếp trên mã nguồn khớp EXE **v1.1.2**.
+Version hiện tại: **1.1.35**, sửa trực tiếp trên mã nguồn khớp EXE **v1.1.2**.
 Giữ giao diện, Chrome chạy ẩn, nút Xem Chrome / Ẩn Chrome và lịch sử của bản đó.
 Không thêm bước OCR/review nội dung PDF; vẫn đối chiếu Số CC và xác nhận file đã lưu trên CENM như v1.1.2.
 Sửa file `VERSION` theo dạng `major.minor.patch`
-khi phát hành. Build tự đặt tên `CENMScan-v1.1.34.exe` và đồng bộ version
+khi phát hành. Build tự đặt tên `CENMScan-v1.1.35.exe` và đồng bộ version
 trong thuộc tính EXE, tiêu đề client và file SHA256 đi kèm.
 
 Các kiểm tra ở thư mục `tests` dùng dữ liệu mô phỏng, không upload lên CENM thật.
@@ -62,4 +62,6 @@ Nếu còn PDF chưa khớp sau khoảng ngày chính, app dò từng ngày theo
 
 Phục hồi kết nối ưu tiên ngày của hồ sơ đang xử lý và trở lại đúng trang/dòng. Lượt xác minh buộc tải lại hồ sơ, thử đọc lại dữ liệu đính kèm một lần nếu chưa thấy file và bỏ qua hồ sơ không có PDF cần kiểm tra.
 
-Driver dùng chung theo nhánh Chrome trong %LOCALAPPDATA%\CENMScan\drivers. Ưu tiên driver đóng gói sẵn, sau đó driver đã tải; khi Chrome đổi nhánh, dùng danh mục tải gọn. Lỗi chuẩn bị driver hiển thị phiên bản Chrome, bước bị lỗi và địa chỉ tải. Bản 1.1.34 đóng gói driver nhánh 158.0.8127.
+Driver dùng chung theo nhánh Chrome trong %LOCALAPPDATA%\CENMScan\drivers. Ưu tiên driver đóng gói sẵn, sau đó driver đã tải; khi Chrome đổi nhánh, dùng danh mục tải gọn. Lỗi chuẩn bị driver hiển thị phiên bản Chrome, bước bị lỗi và địa chỉ tải. Bản 1.1.35 đóng gói driver nhánh 158.0.8127.
+
+Nhận diện văn bản dài CENM tự tách thành tên gốc_1, _2, _3... theo đúng toàn bộ tên PDF gốc và loại VB. Nhóm có ít nhất hai phần liên tiếp từ 1, đều có dấu hiệu lưu được công nhận để bỏ qua upload và xác minh. Nếu đã có phần tách nhưng chưa xác minh được nhóm, app dừng thùng thay vì gửi lại PDF tạo trùng. Không tự xóa các dòng trùng đã có.

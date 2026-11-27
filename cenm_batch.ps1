@@ -287,16 +287,33 @@ for (const row of grid.querySelectorAll('tr[hang]')) {
     }
     records.push(record);
 }
-const matches = records.filter(record => record.ten === arguments[1]);
-const valid = matches.some(record => record.loai === 'VB' &&
-    (record.id_file || record.goc || record.duongdan || /^x$/i.test(record.trangthai || '')));
+const base = arguments[1];
+const name = record => (record.ten || '').trim().replace(/\.pdf$/i, '');
+const saved = record => record.loai === 'VB' &&
+    !!(record.id_file || record.goc || record.duongdan || /^x$/i.test(record.trangthai || ''));
+const matches = records.filter(record => name(record) === base);
+// CENM splits a long VB into base_1, base_2, ... . Match the entire
+// original name so another CC, year or document type cannot satisfy it.
+const parts = new Map();
+for (const record of records) {
+    const value = name(record);
+    if (!value.startsWith(base + '_')) continue;
+    const suffix = value.slice(base.length + 1);
+    if (!/^[1-9]\d*$/.test(suffix)) continue;
+    const index = Number(suffix);
+    parts.set(index, (parts.get(index) || false) || saved(record));
+}
+const indexes = [...parts.keys()].sort((a,b) => a-b);
+const splitValid = indexes.length >= 2 && indexes.every((index,i) => index === i+1 && parts.get(index));
+const valid = matches.some(saved) || splitValid;
 const ccInput = document.getElementById('ctl00_ContentPlaceHolder1_so_cc');
 const currentCC = ccInput ? ccInput.value.trim().replace(/^0+(?=\d)/, '') : '';
 const wrongNames = [...new Set(records.filter(record => {
     const match = (record.ten || '').match(/^\d+-(\d+)-\d{4}-[^.]+(?:\.pdf)?$/i);
     return match && match[1].replace(/^0+(?=\d)/, '') !== currentCC;
 }).map(record => record.ten))];
-return {ok: valid, found: matches.length > 0, wrongNames};
+return {ok: valid, found: matches.length > 0 || indexes.length > 0, wrongNames,
+    splitFound: indexes.length > 0, partCount: indexes.length, splitValid};
 '@
     return Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
         script = $script; args = @($RowId, [IO.Path]::GetFileNameWithoutExtension($FilePath))
@@ -568,6 +585,10 @@ function Invoke-CenmResumableUpload {
                 $event=if($reconnected){'UPLOAD_RECOVERED'}else{'UPLOAD_SKIPPED_EXISTING'}
                 Write-CenmLog $event @{ RowId = $Row.Id; File = $File.FullName }
                 return
+            }
+            if($check.splitFound){
+                Write-CenmLog 'UPLOAD_BLOCKED_EXISTING_PARTS' @{RowId=$Row.Id;File=$File.FullName;Parts=$check.partCount}
+                throw 'CENM da co cac phan _1, _2... cua PDF nay nhung chua xac minh du bo phan da luu. Khong upload lai de tranh tao trung; hay kiem tra tep dinh kem.'
             }
             Set-CenmAttachmentName -SessionId $SessionId -RowId $Row.Id -FilePath $File.FullName
             $sendResult=Send-CenmDossierFile -SessionId $SessionId -RowId $Row.Id -FilePath $File.FullName -ExpectedSoCC $ExpectedSoCC
