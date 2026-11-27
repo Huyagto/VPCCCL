@@ -1,6 +1,6 @@
-﻿CENM Scan v1.1.35 - Windows 64-bit
+﻿CENM Scan v1.1.36 - Windows 64-bit
 
-1. Mở CENMScan-v1.1.35.exe, nhập tài khoản và mật khẩu.
+1. Mở CENMScan-v1.1.36.exe, nhập tài khoản và mật khẩu.
 2. Chọn nhiều thùng bằng tên thư mục đầy đủ. Thùng cùng số khác năm có thể nằm chung thư mục scan.
 3. Bấm Bắt đầu hoặc Bắt đầu đã chọn. Các thùng chạy lần lượt theo một phiên tài khoản.
 4. Đổi thư mục theo dõi bằng nút cạnh đường dẫn. PDF mới chờ ổn định 10 giây rồi tự xếp hàng.

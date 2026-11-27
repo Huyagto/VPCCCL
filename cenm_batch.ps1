@@ -64,7 +64,8 @@ return Number(input.value);
 }
 
 function Select-CenmDossierRow {
-    param([string]$SessionId, [string]$RowId, [switch]$ForceReload)
+    param([string]$SessionId, [string]$RowId, [switch]$ForceReload,
+        [ValidateRange(0,60)][int]$WaitSeconds=10)
     $script = @'
 const grid = document.getElementById('ctl00_ContentPlaceHolder1_GR_lke');
 const row = [...grid.querySelectorAll('tr[hang]')].find(row =>
@@ -72,27 +73,37 @@ const row = [...grid.querySelectorAll('tr[hang]')].find(row =>
 if (!row) throw new Error('Dong ho so khong con trong trang hien tai');
 const cell = row.querySelector('[cot="so_hs"]');
 cell.scrollIntoView({block: 'center'});
-cell.click();
-if (arguments[1]) {
-    if (window.b_choAct) clearTimeout(window.b_choAct);
-    pcchs_hs_P_CHUYEN_HANG(0);
-}
-return true;
+return cell;
 '@
-    $null = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{ script = $script; args = @($RowId, [bool]$ForceReload) }
-    # GridX schedules the record request 300 ms after the row click.
-    Start-Sleep -Milliseconds 600
-    Wait-CenmPageIdle -SessionId $SessionId
-    $deadline = (Get-Date).AddSeconds(30)
-    do {
+    $selected=''
+    for($attempt=1;$attempt -le 3;$attempt++){
         Assert-CenmNotCancelled
-        $selected = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
-            script = 'return typeof b_so_id !== "undefined" ? String(b_so_id) : "";'; args = @()
+        $cell=Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{script=$script;args=@($RowId)}
+        $elementId=$cell.'element-6066-11e4-a52e-4f735466cecf'
+        if(-not $elementId){throw 'Khong lay duoc o ho so de chon dong.'}
+        $null=Invoke-WebDriver POST "/session/$SessionId/element/$elementId/click" @{}
+        # Let GridX update its selected row before forcing a server refresh.
+        Start-Sleep -Milliseconds 600
+        Wait-CenmPageIdle -SessionId $SessionId
+        if($ForceReload -or $attempt -gt 1){
+            $null=Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
+                script='if(window.b_choAct) clearTimeout(window.b_choAct); pcchs_hs_P_CHUYEN_HANG(0); return true;';args=@()
+            }
+            Start-Sleep -Milliseconds 300
+            Wait-CenmPageIdle -SessionId $SessionId
         }
-        if ($selected -eq $RowId) { return }
-        Start-Sleep -Milliseconds 500
-    } while ((Get-Date) -lt $deadline)
-    throw "Ho so chua tai dung dong ID $RowId; khong gui file."
+        $deadline=(Get-Date).AddSeconds($WaitSeconds)
+        do{
+            Assert-CenmNotCancelled
+            $selected=Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
+                script='return typeof b_so_id !== "undefined" ? String(b_so_id) : "";';args=@()
+            }
+            if($selected -eq $RowId){return}
+            Start-Sleep -Milliseconds 500
+        }while((Get-Date) -lt $deadline)
+        Write-CenmLog 'DOSSIER_SELECTION_RETRY' @{Expected=$RowId;Actual=$selected;Attempt=$attempt}
+    }
+    throw "CENM_RELOGIN_REQUIRED: Ho so chua tai dung dong ID $RowId; ID hien tai: $selected. Khong gui file; can khoi phuc dung ho so."
 }
 
 function Set-CenmAttachmentName {
