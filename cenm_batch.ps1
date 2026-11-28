@@ -810,7 +810,10 @@ function Invoke-CenmSequentialFiles {
             Write-Host "Bo qua ho so $($row.Number), So CC $soCC : khong co PDF tuong ung trong thung."
             continue
         }
-        if ($uploaded.Contains($key)) { throw "Nhieu dong ho so cung So CC $soCC. Da dung, khong gui lai PDF." }
+        if ($uploaded.Contains($key)) {
+            Write-CenmLog 'SHARED_CC_DOSSIER' @{CC=$soCC;RowId=$row.Id;File=$fileIndex[$key].FullName}
+            Write-Host "Ho so $($row.Number) cung So CC $soCC : dung cung PDF, kiem tra rieng tep da luu tren dong nay."
+        }
         $file = $fileIndex[$key]
         $script:CenmContext.CC = $soCC
         $script:CenmContext.File = $file.FullName

@@ -1,6 +1,6 @@
-﻿CENM Scan v1.1.38 - Windows 64-bit
+﻿CENM Scan v1.1.39 - Windows 64-bit
 
-1. Mở CENMScan-v1.1.38.exe, nhập tài khoản và mật khẩu.
+1. Mở CENMScan-v1.1.39.exe, nhập tài khoản và mật khẩu.
 2. Chọn nhiều thùng bằng tên thư mục đầy đủ. Thùng cùng số khác năm có thể nằm chung thư mục scan.
 3. Bấm Bắt đầu hoặc Bắt đầu đã chọn. Các thùng chạy lần lượt theo một phiên tài khoản.
 4. Đổi thư mục theo dõi bằng nút cạnh đường dẫn. PDF mới chờ ổn định 10 giây rồi tự xếp hàng.
@@ -20,3 +20,5 @@ Văn bản dài tách thành _1, _2... được nhận diện cùng PDF gốc. �
 Mỗi file được xác minh ngay trước khi tăng bộ đếm. Đủ tổng PDF là hoàn thành, không quét lại toàn bộ thùng. File chưa rõ kết quả được tải lại hồ sơ để kiểm tra; không gửi lại trong bước xác minh.
 
 Kiểm tra thùng còn sót dựa trên tên thùng đầy đủ trong lịch sử hoàn thành và hàng đợi, kể cả khi thùng đã được copy sang thư mục khác.
+
+Nếu nhiều dòng hồ sơ cùng Số CC, app dùng chung PDF khớp số đó và kiểm tra riêng mỗi dòng; không dừng báo trùng số CC và không tăng bộ đếm quá tổng PDF.
