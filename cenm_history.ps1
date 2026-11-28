@@ -71,12 +71,21 @@ function Get-CenmBoxHistory {
     }
 }
 
+function Get-CenmBoxNameKey {
+    param([string]$Name,[string]$Folder)
+    if([string]::IsNullOrWhiteSpace($Name)){$Name=($Folder.TrimEnd('\','/') -split '[\\/]')[-1]}
+    if([string]::IsNullOrWhiteSpace($Name)){return ''}
+    return (($Name.Normalize([Text.NormalizationForm]::FormC).Trim() -replace '\s+',' ').ToLowerInvariant())
+}
+
 function Get-CenmFolderInventory {
     param([string[]]$Roots,[object[]]$Rows=@(),[object[]]$History=@(Get-CenmBoxHistory))
     $latest=@{}
+    $completedNames=@{}
     foreach($record in ($History | Sort-Object { [DateTimeOffset]::Parse($_.Started) } -Descending)){
-        if(-not $record.Folder){continue}
-        $key=[IO.Path]::GetFullPath($record.Folder)
+        $key=Get-CenmBoxNameKey -Name $record.Name -Folder $record.Folder
+        if(-not $key){continue}
+        if($record.State -eq 'completed'){$completedNames[$key]=$true}
         if(-not $latest.ContainsKey($key)){$latest[$key]=$record}
     }
     foreach($root in $Roots){
@@ -84,17 +93,15 @@ function Get-CenmFolderInventory {
             $plain=$folder.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}',''
             if($plain -notmatch '^THUNG\s+(\d+)(?=\s|[-_(]|$)'){continue}
             $number=$Matches[1];$path=$folder.FullName
-            $row=@($Rows | Where-Object {$_.Tag -and [IO.Path]::GetFullPath($_.Tag.Path) -eq $path}) | Select-Object -First 1
+            $nameKey=Get-CenmBoxNameKey -Name $folder.Name
+            if($completedNames.ContainsKey($nameKey)){continue}
+            $matchingRows=@($Rows | Where-Object {$_.Tag -and (Get-CenmBoxNameKey -Name $_.Tag.Name -Folder $_.Tag.Path) -eq $nameKey})
+            if(@($matchingRows | Where-Object {[string]$_.Cells['Status'].Value -in @('Đang xử lý','Đang chờ','Đang hoàn tất','Đang hủy')}).Count){continue}
+            $row=$matchingRows | Select-Object -First 1
             $status=if($row){[string]$row.Cells['Status'].Value}else{''}
             if($status -in @('Đang xử lý','Đang chờ','Đang hoàn tất','Đang hủy')){continue}
             $pdfs=@(Get-ChildItem -LiteralPath $path -File -Filter '*.pdf' -ErrorAction Stop)
-            $record=$latest[$path]
-            $completed=$false
-            if($record -and $record.State -eq 'completed' -and $record.Finished -and $pdfs.Count -eq $record.Total){
-                $finished=[DateTimeOffset]::Parse($record.Finished).UtcDateTime
-                $completed=@($pdfs | Where-Object {$_.LastWriteTimeUtc -gt $finished}).Count -eq 0
-            }
-            if($completed){continue}
+            $record=$latest[$nameKey]
             $selected=$row -and $row.Cells['Chosen'] -and $row.Cells['Chosen'].Value -eq $true
             $reason=if($status -eq 'Đã hủy (chưa xác nhận)'){'Chưa xác nhận file cuối — cần kiểm tra'}elseif($record -and $record.State -eq 'completed'){'Có thay đổi sau khi hoàn thành'}elseif($record){'Chưa hoàn thành: '+$record.State}elseif(-not $row){'Chưa chọn / chưa có trong danh sách'}elseif(-not $selected){'Chưa tích chọn / chưa xếp hàng'}else{'Đã tích chọn nhưng chưa xếp hàng'}
             [pscustomobject]@{Root=$root;Number=$number;Path=$path;Name=$folder.Name;PDFs=$pdfs.Count;Reason=$reason;CanQueue=($pdfs.Count -gt 0 -and $status -ne 'Đã hủy (chưa xác nhận)')}
