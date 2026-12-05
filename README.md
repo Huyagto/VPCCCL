@@ -19,6 +19,32 @@
 - Chrome chạy ẩn; dùng **Xem Chrome / Ẩn Chrome** ở dòng đang xử lý. Nút này bị khóa ở dòng chưa chạy, đang xếp hàng hoặc đã kết thúc để không mở nhầm Chrome của thùng khác.
 - Dùng **Lịch sử thùng** để lọc theo số thùng/thư mục, kết quả và khoảng ngày. Nút **Bỏ lọc** khôi phục toàn bộ danh sách.
 
+## Kiểm tra hồ sơ với CENMAudit
+
+Mở ứng dụng riêng `dist/CENMAudit-v1.3.6.exe` trên Windows. Nhập tài khoản và mật khẩu CENM, chọn **Từ năm**, **Đến năm** và nơi lưu CSV, rồi bấm **Bắt đầu kiểm tra**. Tích **Ghi nhớ đăng nhập** để lưu đăng nhập bằng cơ chế mã hóa của tài khoản Windows hiện tại. Bỏ tích để xóa thông tin đã lưu.
+
+Kết quả trên màn hình ghi ngày hồ sơ, số hồ sơ, trang, kết quả đối chiếu và kết quả ký trên cùng một dòng cho mỗi tệp. Nếu danh sách CENM thiếu ngày, màn hình ghi tháng đang kiểm tra. Cột `DossierDate` trong CSV ghi ngày hồ sơ khi có.
+
+Chrome chạy ẩn khi bắt đầu. Trong lúc kiểm tra, bấm **Xem Chrome** để theo dõi các thao tác trên CENM và bấm **Ẩn Chrome** để tiếp tục chạy nền. Mục **Tiến độ và kết quả** hiển thị hồ sơ đang xử lý và tô màu kết quả khớp, sai số và chữ ký đã xác nhận.
+
+Để vừa đối chiếu vừa ký, cắm USB Token Viettel, chọn **Ký Token (TC) sau khi đối chiếu khớp PDF** và xác nhận khoảng năm. Lượt ký cấp quyền kết nối phần mềm trên máy cho `hcm.cenm.vn` trong phiên Chrome của Audit. Nhập PIN vào ô **PIN Viettel** để ứng dụng tự nhập khi hộp thoại Viettel xuất hiện ở từng lần ký. Chọn **Ghi nhớ PIN** để lưu PIN khi bắt đầu lượt ký và dùng lại ở các lần mở sau. Windows mã hóa PIN theo tài khoản hiện tại. Bỏ tích để xóa PIN đã lưu. Nếu cửa sổ vẫn chờ, nhập PIN trực tiếp vào cửa sổ Token. Cột `SignatureStatus` và chi tiết từng tệp trong `AttachmentChecks` ghi kết quả ký theo dấu **TC ký** sau khi tải lại hồ sơ.
+
+App tự đăng nhập và quét từng tháng trong khoảng năm đã chọn. Cửa sổ hiển thị hồ sơ đang xử lý, số trên CENM và số đọc được trong từng PDF. Khi hoàn tất, bấm **Mở báo cáo**. Nút **Dừng** kết thúc lượt kiểm tra và giữ phần CSV đã ghi. Dòng `PERIOD_ERROR` trong CSV đánh dấu tháng chưa kiểm tra hết.
+
+Có thể chạy cùng chức năng từ PowerShell nếu đang làm việc trong thư mục mã nguồn.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\CENMAudit.ps1 -FromYear 2022 -ToYear 2022
+```
+
+CENMAudit quét từng trang hồ sơ theo năm và ghi báo cáo CSV vào thư mục đang làm việc. Có thể chỉ định tệp báo cáo bằng `-ReportPath`. App bấm **Xem File** cho từng tệp đính kèm và dùng OCR của Windows để đọc số từ tối đa bốn trang cuối. Với bản scan có số đóng dấu lệch dòng, app đọc thêm vùng giữa **Số công chứng** và **Quyển số**. Tệp được tải vào thư mục tạm và xóa sau khi xử lý.
+
+- `NOT_UPLOADED` trong cột `UploadStatus` nghĩa là hồ sơ chưa có tệp lưu.
+- `MATCH` và `MISMATCH` trong cột `ContentStatus` cho biết số đọc được trùng hoặc khác số trên CENM.
+- `NUMBER_NOT_FOUND`, `AMBIGUOUS_NUMBER`, `VIEW_UNAVAILABLE` và `REVIEW_REQUIRED` cần kiểm tra thủ công. Cột `AttachmentChecks` ghi kết quả và số đọc được của từng tệp.
+
+Để tạo lại EXE, chạy `release/build-audit.ps1` bằng Windows PowerShell.
+
 ## Lịch sử
 
 Mỗi lần xử lý một thùng được lưu riêng tại `%LOCALAPPDATA%\CENMScan\history`.

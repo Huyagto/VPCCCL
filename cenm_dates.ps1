@@ -182,7 +182,7 @@ return {found: true, all: label() === 'tatca', label: el.textContent, clicked};
 }
 
 function Click-CenmNotarizationTab {
-    param([Parameter(Mandatory)][string]$SessionId, [int]$WaitSeconds = 30)
+    param([Parameter(Mandatory)][string]$SessionId, [int]$WaitSeconds = 30, [switch]$QuickIfActive)
     $script = @'
 function find(win) {
     try {
@@ -216,14 +216,16 @@ return {active: active(), clicked};
     $stableSince = $null
     $attempts = 0
     do {
+        Assert-CenmNotCancelled
         $state = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
             script = $script; args = @(($attempts -lt 3))
         }
         if ($state.clicked) { $attempts++; $stableSince = $null }
         if ($state.active) {
+            if ($QuickIfActive -and $attempts -eq 0) { return }
             if ($null -eq $stableSince) { $stableSince = Get-Date }
             if (((Get-Date) - $stableSince).TotalSeconds -ge 2) {
-                Write-Host 'Da xac nhan tab Cong chung giu on dinh.'
+                if (-not $QuickIfActive) { Write-Host 'Da xac nhan tab Cong chung giu on dinh.' }
                 return
             }
         } else {

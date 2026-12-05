@@ -18,26 +18,34 @@
 }
 
 function Get-CenmListPage {
-    param([string]$SessionId)
+    param([string]$SessionId, [switch]$AllowEmpty)
     $script = @'
 const prefix = 'ctl00_ContentPlaceHolder1_GR_lke';
 const grid = document.getElementById(prefix);
 if (!grid) throw new Error('Khong tim thay bang GR_lke');
 const text = el => el ? el.textContent.replace(/\u00a0/g, ' ').trim() : '';
+const rows = [...grid.querySelectorAll('tr[hang]')].map(row => ({
+    id: text(row.querySelector('[cot="so_id"]')),
+    number: text(row.querySelector('[cot="so_hs"]')),
+    date: text(row.querySelector('[cot="ngay_cc" i], [cot="ngay_hs" i], [cot="ngay" i]'))
+})).filter(row => row.id && row.number && Number(row.id) > 0);
+const input = document.getElementById(prefix + '_slide_an');
+const total = document.getElementById(prefix + '_slide_trang');
+if (arguments[0] && !rows.length && (!input || !total || Number(text(total)) === 0)) {
+    return {page: 1, total: 0, rows};
+}
+if (!input) throw new Error('Khong tim thay dieu khien phan trang');
 return {
-    page: Number(document.getElementById(prefix + '_slide_an').value),
-    total: Number(text(document.getElementById(prefix + '_slide_trang')) || 1),
-    rows: [...grid.querySelectorAll('tr[hang]')].map(row => ({
-        id: text(row.querySelector('[cot="so_id"]')),
-        number: text(row.querySelector('[cot="so_hs"]'))
-    })).filter(row => row.id && row.number && Number(row.id) > 0)
+    page: Number(input.value) || 1,
+    total: Number(text(total) || 1),
+    rows
 };
 '@
-    return Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{ script = $script; args = @() }
+    return Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{ script = $script; args = @([bool]$AllowEmpty) }
 }
 
 function Set-CenmListPage {
-    param([string]$SessionId, [int]$Page)
+    param([string]$SessionId, [int]$Page, [switch]$AllowEmpty)
     $script = @'
 const input = document.getElementById('ctl00_ContentPlaceHolder1_GR_lke_slide_an');
 if (!input) throw new Error('Khong tim thay dieu khien phan trang');
@@ -47,7 +55,8 @@ if (Number(input.value) !== arguments[0]) {
 }
 return Number(input.value);
 '@
-    $state = Get-CenmListPage -SessionId $SessionId
+    $state = Get-CenmListPage -SessionId $SessionId -AllowEmpty:$AllowEmpty
+    if($AllowEmpty -and $Page -eq 1 -and $state.total -eq 0 -and -not $state.rows){return $state}
     if($Page -lt 1 -or $Page -gt $state.total){throw "Trang $Page nam ngoai danh sach 1-$($state.total)."}
     while($state.page -ne $Page){
         Assert-CenmNotCancelled

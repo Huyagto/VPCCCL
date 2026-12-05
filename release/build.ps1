@@ -18,7 +18,7 @@ New-Item -ItemType Directory -Path $dist -Force | Out-Null
 $output = Join-Path $dist $OutputName
 $arguments = @('/nologo','/target:winexe','/platform:x64','/optimize+', '/codepage:65001', '/reference:System.Windows.Forms.dll',
     ('/win32manifest:' + (Join-Path $PSScriptRoot 'app.manifest')), ('/out:' + $output))
-foreach ($file in @('click_login.ps1','cenm_webdriver.ps1','cenm_dates.ps1','cenm_batch.ps1','cenm_ui.ps1','cenm_client.ps1','cenm_client_rows.ps1','cenm_client_jobs.ps1','cenm_windows.ps1','cenm_history.ps1','cenm_errors.ps1','cenm_runtime.ps1')) {
+foreach ($file in @('click_login.ps1','cenm_webdriver.ps1','cenm_dates.ps1','cenm_batch.ps1','cenm_ui.ps1','cenm_client.ps1','cenm_client_rows.ps1','cenm_client_jobs.ps1','cenm_windows.ps1','CenmChromeWindows.cs','cenm_history.ps1','cenm_errors.ps1','cenm_runtime.ps1')) {
     $arguments += '/resource:' + (Join-Path $root $file) + ',' + $file
 }
 $arguments += '/resource:' + $driver.FullName + ',chromedriver.exe'

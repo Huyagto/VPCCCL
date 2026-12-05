@@ -3,7 +3,10 @@
     [string]$SoThung,
     [string]$QueuePath,
     [string]$CredentialPath,
-    [string]$StatusPath
+    [string]$StatusPath,
+    [hashtable]$Audit,
+    [pscredential]$AuditCredential,
+    [switch]$AuditChromeControl
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'cenm_runtime.ps1')
@@ -15,7 +18,12 @@ Initialize-CenmRuntime
 . (Join-Path $PSScriptRoot 'cenm_windows.ps1')
 . (Join-Path $PSScriptRoot 'cenm_history.ps1')
 . (Join-Path $PSScriptRoot 'cenm_errors.ps1')
-if ($QueuePath) { $boxes = @(Import-Clixml -LiteralPath $QueuePath) }
+if ($Audit) {
+    . (Join-Path $PSScriptRoot 'cenm_audit.ps1')
+    . (Join-Path $PSScriptRoot 'cenm_audit_pdf.ps1')
+    if ($Audit.SignWithToken) { . (Join-Path $PSScriptRoot 'cenm_audit_token.ps1') }
+}
+elseif ($QueuePath) { $boxes = @(Import-Clixml -LiteralPath $QueuePath) }
 elseif ($SoThung) { $boxes = @(Get-CenmBox -SoThung $SoThung) }
 else { Show-CenmClient; return }
 $script:CenmBoxProgress = @{}
@@ -50,6 +58,8 @@ function Set-CenmClientStatus([string]$Message, [int]$Index = -1, [string]$State
         $data = @{ Message = $Message; Index = $Index; State = $State; Uploads = $script:CenmBoxProgress; Browsers = $script:CenmBrowsers; ErrorInfo = $errorInfo; HistoryId=$script:CenmHistoryEntry.Record.Id } | ConvertTo-Json -Depth 6 -Compress
         [IO.File]::WriteAllText(($StatusPath + '.tmp'), $data, [Text.UTF8Encoding]::new($false))
         Move-Item -LiteralPath ($StatusPath + '.tmp') -Destination $StatusPath -Force
+    } elseif ($Audit -and $State -eq 'running') {
+        Write-CenmAuditProgress STATUS $Message
     }
 }
 Set-CenmClientStatus 'Đang mở Chrome...'
@@ -76,6 +86,7 @@ $driverProcess = $null
 $sessionId = $null
 $accountSessionMutex = $null
 $accountSessionMutexOwned = $false
+$auditDownloadDirectory = $null
 
 function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null) {
     # Callers retain their session argument across recovery. Route those calls
@@ -103,6 +114,7 @@ function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null) {
     }
     try { return (Invoke-RestMethod @request).value }
     catch {
+        if ($Audit -and $Path -like '*/alert/text' -and $_.ErrorDetails.Message -match 'no such alert') { throw }
         if ((Get-Command Test-CenmMissingConnection -ErrorAction SilentlyContinue) -and (Test-CenmMissingConnection $_)) {
             Write-CenmLog 'CONNECTION_ALERT_DETECTED' @{Message=(Get-CenmErrorText $_);BlockedPath=$Path}
         }
@@ -127,16 +139,26 @@ function Close-CenmOwnedChrome {
     }
     $script:CenmOwnedChrome = $null
     $script:CenmBrowsers.Remove([string]$script:CenmActiveBoxIndex)
+    if ($Audit -and $AuditChromeControl) { Write-CenmAuditProgress BROWSER 'CLOSED' }
     Write-CenmLog 'OWNED_CHROME_CLOSED'
 }
 
 function New-CenmOwnedChrome {
     Assert-CenmNotCancelled
-    $chromeArguments = if ($StatusPath) { @('--start-minimized','--no-first-run') } else { @('--start-maximized') }
+    $managedWindow = $StatusPath -or ($Audit -and $AuditChromeControl)
+    $chromeArguments = if ($managedWindow) { @('--start-minimized','--no-first-run') } else { @('--start-maximized') }
+    $chromeOptions = @{ binary = $chrome; detach = $false; args = @($chromeArguments) }
+    if ($auditDownloadDirectory) {
+        $chromeOptions.prefs = @{
+            'download.default_directory' = $auditDownloadDirectory
+            'download.prompt_for_download' = $false
+            'plugins.always_open_pdf_externally' = $true
+        }
+    }
     $session = Invoke-WebDriver POST '/session' @{
         capabilities = @{ alwaysMatch = @{
             browserName = 'chrome'; unhandledPromptBehavior = 'ignore'
-            'goog:chromeOptions' = @{ binary = $chrome; detach = $false; args = @($chromeArguments) }
+            'goog:chromeOptions' = $chromeOptions
         } }
     }
     $script:CenmActiveSessionId = $session.sessionId
@@ -147,8 +169,22 @@ function New-CenmOwnedChrome {
     $browser = @{ProcessId=$instance.Id;StartedAt=$instance.StartTime.ToUniversalTime().Ticks.ToString()}
     $script:CenmOwnedChrome = $browser
     $script:CenmBrowsers[[string]$script:CenmActiveBoxIndex] = $browser
-    if ($StatusPath) { $null = Set-CenmChromeVisible -Browser $browser -Visible $false }
+    if ($managedWindow) { $null = Set-CenmChromeVisible -Browser $browser -Visible $false }
+    if ($Audit -and $AuditChromeControl) { Write-CenmAuditProgress BROWSER "$($browser.ProcessId)|$($browser.StartedAt)" }
     Write-CenmLog 'OWNED_CHROME_STARTED' @{ProcessId=$instance.Id}
+    if ($Audit -and $Audit.SignWithToken) { Enable-CenmAuditTokenLoopbackPermission -SessionId $session.sessionId }
+}
+
+function Reset-CenmAuditDownloadSession {
+    param([string]$SessionId,[string]$Directory)
+    Assert-CenmNotCancelled
+    $null = Invoke-CenmLogout -SessionId $SessionId -Quiet
+    Close-CenmOwnedChrome
+    foreach ($file in Get-ChildItem -LiteralPath $Directory -File -Force -ErrorAction Stop) {
+        Remove-Item -LiteralPath $file.FullName -Force
+    }
+    New-CenmOwnedChrome
+    Open-CenmAuthenticatedPage -SessionId $SessionId
 }
 
 function Invoke-CenmLogout {
@@ -268,8 +304,8 @@ function Open-CenmAuthenticatedPage {
         }
     }
     $null = Invoke-WebDriver POST "/session/$sessionId/url" @{ url = 'https://hcm.cenm.vn/login.aspx' }
-    if ($CredentialPath) {
-        $credential = Import-Clixml -LiteralPath $CredentialPath
+    if ($CredentialPath -or $AuditCredential) {
+        $credential = if ($AuditCredential) { $AuditCredential } else { Import-Clixml -LiteralPath $CredentialPath }
         $loginScript = @'
 const visible = e => e && e.getClientRects().length && !e.disabled;
 const password = document.getElementById('ctl00_ContentPlaceHolder1_pas') || document.querySelector('input[type="password"]');
@@ -327,7 +363,8 @@ return {ready:true,button};
             if ($_.ErrorDetails.Message -notmatch 'no such alert') { throw }
         }
         $currentUrl = Invoke-WebDriver GET "/session/$sessionId/url"
-        if ($currentUrl -match '^https://hcm\.cenm\.vn/login\.aspx' -and $CredentialPath -and ((Get-Date) - $loginWaitStarted).TotalSeconds -ge 5) {
+        if ($currentUrl -match '^https://hcm\.cenm\.vn/login\.aspx' -and ($CredentialPath -or $AuditCredential) -and ((Get-Date) - $loginWaitStarted).TotalSeconds -ge 5) {
+            if ($AuditCredential) { throw 'CENM chua dang nhap thanh cong. Hay kiem tra tai khoan va mat khau.' }
             throw 'CENM_RELOGIN_REQUIRED: Chua dang nhap hoac phien dang nhap da het han.'
         }
         if ($currentUrl -match '^https://hcm\.cenm\.vn/(?!login\.aspx)') {
@@ -359,8 +396,8 @@ return {ready:true,button};
 }
 
 try {
-    if($CredentialPath){
-        $lockCredential=Import-Clixml -LiteralPath $CredentialPath
+    if($CredentialPath -or $AuditCredential){
+        $lockCredential=if($AuditCredential){$AuditCredential}else{Import-Clixml -LiteralPath $CredentialPath}
         $sha=[Security.Cryptography.SHA256]::Create()
         try{$accountKey=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($lockCredential.UserName.Trim().ToLowerInvariant()))).Replace('-','').Substring(0,32)}finally{$sha.Dispose();$lockCredential=$null}
         $accountSessionMutex=[Threading.Mutex]::new($false,('Local\CENMScan-Account-'+$accountKey))
@@ -379,6 +416,14 @@ try {
         catch { Start-Sleep -Milliseconds 300 }
     }
     if (-not $ready) { throw 'Khong khoi dong duoc ChromeDriver.' }
+    if ($Audit) {
+        $auditDownloadDirectory = Join-Path ([IO.Path]::GetTempPath()) ('CENMAudit-' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $auditDownloadDirectory
+        New-CenmOwnedChrome
+        Open-CenmAuthenticatedPage -SessionId $sessionId
+        Invoke-CenmAudit -SessionId $sessionId -DownloadDirectory $auditDownloadDirectory @Audit
+        return
+    }
     $script:CenmHistoryEntry = $null
     for ($index = 0; $index -lt $boxes.Count; $index++) {
         Assert-CenmNotCancelled
@@ -433,12 +478,20 @@ try {
 } finally {
     # CENM allows one authenticated session per account. Release this worker's
     # session and close its Chrome before another row is enabled.
-    if($StatusPath -and $sessionId){
+    if(($StatusPath -or $Audit) -and $sessionId){
         try{$null=Invoke-CenmLogout -SessionId $sessionId -Quiet}catch{Write-CenmLog 'FINAL_LOGOUT_FAILED' @{Error=(Get-CenmErrorText $_)}}
         try{Close-CenmOwnedChrome}catch{Write-CenmLog 'FINAL_SESSION_CLOSE_FAILED' @{Error=(Get-CenmErrorText $_)}}
     }
     if ($driverProcess -and -not $driverProcess.HasExited) {
         Stop-Process -Id $driverProcess.Id -ErrorAction SilentlyContinue
+    }
+    if ($auditDownloadDirectory -and (Test-Path -LiteralPath $auditDownloadDirectory)) {
+        Get-ChildItem -LiteralPath $auditDownloadDirectory -File -Force | ForEach-Object {
+            Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Continue
+        }
+        if (-not (Get-ChildItem -LiteralPath $auditDownloadDirectory -Force)) {
+            Remove-Item -LiteralPath $auditDownloadDirectory -ErrorAction Continue
+        }
     }
     if($accountSessionMutex){
         if($accountSessionMutexOwned){try{$accountSessionMutex.ReleaseMutex();Write-CenmLog 'ACCOUNT_SESSION_LOCK_RELEASED'}catch{}}

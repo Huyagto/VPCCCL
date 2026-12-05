@@ -1,0 +1,575 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+[assembly: AssemblyTitle("CENMAudit")]
+[assembly: AssemblyProduct("CENMAudit")]
+[assembly: AssemblyDescription("Kiểm tra PDF hồ sơ công chứng trên CENM")]
+[assembly: AssemblyVersion("1.3.6.0")]
+[assembly: AssemblyFileVersion("1.3.6.0")]
+
+internal sealed class AuditLauncher : Form
+{
+    private static readonly Color Ink = Color.FromArgb(30, 41, 59);
+    private static readonly Color Muted = Color.FromArgb(100, 116, 139);
+    private static readonly Color Blue = Color.FromArgb(29, 78, 216);
+    private static readonly Color Border = Color.FromArgb(203, 213, 225);
+    private readonly NumericUpDown fromYear = new NumericUpDown();
+    private readonly NumericUpDown toYear = new NumericUpDown();
+    private readonly TextBox reportPath = new TextBox();
+    private readonly TextBox username = new TextBox { Dock = DockStyle.Fill, AccessibleName = "Tài khoản CENM" };
+    private readonly TextBox password = new TextBox { Dock = DockStyle.Fill, AccessibleName = "Mật khẩu CENM", UseSystemPasswordChar = true };
+    private readonly CheckBox remember = new CheckBox { Text = "Ghi nhớ đăng nhập", AutoSize = true, Anchor = AnchorStyles.Left };
+    private readonly CheckBox sign = new CheckBox { Text = "Ký Token (TC) sau khi đối chiếu khớp PDF", AutoSize = true };
+    private readonly TextBox tokenPin = new TextBox { Dock = DockStyle.Fill, AccessibleName = "PIN USB Token Viettel", UseSystemPasswordChar = true, Enabled = false };
+    private readonly CheckBox rememberPin = new CheckBox { Text = "Ghi nhớ PIN", AutoSize = true, Anchor = AnchorStyles.Left };
+    private readonly Button browse = new Button { Text = "Chọn nơi lưu", AutoSize = true };
+    private readonly Button start = new Button { Text = "Bắt đầu kiểm tra", AutoSize = true };
+    private readonly Button cancel = new Button { Text = "Dừng", Enabled = false, AutoSize = true };
+    private readonly Button showChrome = new Button { Text = "Xem Chrome", Enabled = false, AutoSize = true };
+    private readonly Button openReport = new Button { Text = "Mở báo cáo", Enabled = false, AutoSize = true };
+    private readonly Label status = new Label { AutoEllipsis = true, Dock = DockStyle.Fill, Height = 30, Text = "Sẵn sàng" };
+    private readonly RichTextBox log = new RichTextBox { ReadOnly = true, ScrollBars = RichTextBoxScrollBars.Vertical, Dock = DockStyle.Fill,
+        BorderStyle = BorderStyle.None, BackColor = Color.White, DetectUrls = false };
+    private readonly System.Windows.Forms.Timer chromeTimer = new System.Windows.Forms.Timer { Interval = 400 };
+    private string cancelFile;
+    private string completedReport;
+    private bool running;
+    private int chromeProcess;
+    private long chromeStartedAt;
+    private bool chromeVisible;
+    private readonly string appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CENMAudit");
+    private string CredentialFile { get { return Path.Combine(appData, "login.dat"); } }
+    private string TokenPinFile { get { return Path.Combine(appData, "token-pin.dat"); } }
+
+    [STAThread]
+    private static int Main()
+    {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        using (var mutex = new Mutex(false, @"Local\CENMAudit"))
+        {
+            try { if (!mutex.WaitOne(0)) { MessageBox.Show("CENMAudit đang mở.", "CENMAudit"); return 2; } }
+            catch (AbandonedMutexException) { }
+            try { Application.Run(new AuditLauncher()); }
+            finally { mutex.ReleaseMutex(); }
+        }
+        return 0;
+    }
+
+    private AuditLauncher()
+    {
+        Text = "CENMAudit — Kiểm tra hồ sơ công chứng";
+        StartPosition = FormStartPosition.CenterScreen;
+        AutoScaleMode = AutoScaleMode.Font;
+        Font = new Font("Segoe UI", 10);
+        MinimumSize = new Size(780, 700);
+        Rectangle desktop = Screen.PrimaryScreen.WorkingArea;
+        Size = new Size(Math.Min(1050, desktop.Width), Math.Min(780, desktop.Height));
+        BackColor = Color.FromArgb(243, 246, 250);
+        ForeColor = Ink;
+
+        fromYear.Minimum = toYear.Minimum = 1900;
+        fromYear.Maximum = toYear.Maximum = 9999;
+        fromYear.Value = toYear.Value = DateTime.Today.Year;
+        fromYear.Width = toYear.Width = 88;
+        fromYear.AccessibleName = "Từ năm";
+        toYear.AccessibleName = "Đến năm";
+        reportPath.Dock = DockStyle.Fill;
+        reportPath.AccessibleName = "Nơi lưu báo cáo CSV";
+        reportPath.Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            "CENMAudit-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".csv");
+
+        Controls.Add(BuildLayout());
+        sign.CheckedChanged += delegate
+        {
+            tokenPin.Enabled = sign.Checked && !running;
+            if (!sign.Checked && !rememberPin.Checked) tokenPin.Clear();
+        };
+        showChrome.Click += delegate { ToggleChrome(); };
+        chromeTimer.Tick += delegate
+        {
+            if (chromeProcess != 0 && !chromeVisible) CenmChromeWindows.SetOwnedVisible(chromeProcess, chromeStartedAt, false, false);
+        };
+        Disposed += delegate { chromeTimer.Dispose(); };
+        LoadCredentials();
+        LoadTokenPin();
+        rememberPin.CheckedChanged += delegate
+        {
+            if (rememberPin.Checked) return;
+            try { File.Delete(TokenPinFile); }
+            catch (Exception)
+            {
+                rememberPin.Checked = true;
+                status.Text = "Không xóa được PIN Viettel đã lưu.";
+            }
+        };
+        remember.CheckedChanged += delegate
+        {
+            if (remember.Checked) return;
+            try { File.Delete(CredentialFile); }
+            catch (Exception error)
+            {
+                remember.Checked = true;
+                status.Text = "Không xóa được thông tin đăng nhập đã lưu.";
+                AppendLog(error.Message);
+            }
+        };
+        ActiveControl = username;
+        browse.Click += ChooseReport;
+        start.Click += RunAudit;
+        cancel.Click += delegate { RequestCancellation(); };
+        openReport.Click += delegate
+        {
+            try { Process.Start(new ProcessStartInfo(completedReport) { UseShellExecute = true }); }
+            catch (Exception error) { status.Text = "Không mở được báo cáo."; AppendLog(error.Message); }
+        };
+        FormClosing += delegate(object sender, FormClosingEventArgs args)
+        {
+            if (!running) return;
+            args.Cancel = true;
+            RequestCancellation();
+        };
+    }
+
+    private TableLayoutPanel BuildLayout()
+    {
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24, 16, 24, 16), ColumnCount = 1, RowCount = 5 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        for (int row = 0; row < 4; row++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var header = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8), FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        header.Controls.Add(new Label { Text = "Kiểm tra hồ sơ CENM", AutoSize = true, Font = new Font(Font.FontFamily, 22, FontStyle.Bold), Margin = new Padding(0, 0, 0, 3) });
+        header.Controls.Add(new Label { Text = "Đối chiếu số công chứng trong PDF và theo dõi trạng thái ký Token (TC).", AutoSize = true, ForeColor = Muted, Margin = new Padding(1, 0, 0, 0) });
+        layout.Controls.Add(header, 0, 0);
+
+        var login = CreateCard(3, 3);
+        login.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 39));
+        login.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38));
+        login.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23));
+        login.RowStyles[2] = new RowStyle(SizeType.Absolute, 32);
+        var loginTitle = SectionTitle("Thông tin đăng nhập");
+        login.Controls.Add(loginTitle, 0, 0);
+        login.SetColumnSpan(loginTitle, 3);
+        login.Controls.Add(FieldLabel("Tài khoản"), 0, 1);
+        login.Controls.Add(FieldLabel("Mật khẩu"), 1, 1);
+        username.Margin = password.Margin = new Padding(0, 2, 14, 0);
+        login.Controls.Add(username, 0, 2);
+        login.Controls.Add(password, 1, 2);
+        login.Controls.Add(remember, 2, 2);
+        layout.Controls.Add(login, 0, 1);
+
+        var scope = CreateCard(1, 3);
+        scope.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var years = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 6) };
+        Label scopeTitle = SectionTitle("Thiết lập kiểm tra");
+        scopeTitle.Margin = new Padding(0, 4, 18, 0);
+        years.Controls.AddRange(new Control[] {
+            scopeTitle,
+            new Label { Text = "Từ năm", AutoSize = true, Margin = new Padding(0, 6, 8, 0) }, fromYear,
+            new Label { Text = "Đến năm", AutoSize = true, Margin = new Padding(12, 6, 8, 0) }, toYear
+        });
+        scope.Controls.Add(years, 0, 0);
+
+        var token = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2, Margin = new Padding(0, 0, 0, 7) };
+        token.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        token.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        token.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 155));
+        sign.Anchor = AnchorStyles.Left;
+        sign.Margin = new Padding(0, 3, 10, 3);
+        token.Controls.Add(sign, 0, 0);
+        token.SetColumnSpan(sign, 3);
+        token.Controls.Add(rememberPin, 0, 1);
+        token.Controls.Add(FieldLabel("PIN Viettel (tùy chọn)"), 1, 1);
+        token.Controls.Add(tokenPin, 2, 1);
+        scope.Controls.Add(token, 0, 1);
+
+        var report = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 3, Margin = new Padding(0) };
+        report.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        report.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        report.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        report.Controls.Add(FieldLabel("Báo cáo CSV"), 0, 0);
+        report.Controls.Add(reportPath, 1, 0);
+        StyleButton(browse, 105, false);
+        browse.Margin = new Padding(8, 0, 0, 0);
+        report.Controls.Add(browse, 2, 0);
+        scope.Controls.Add(report, 0, 2);
+        layout.Controls.Add(scope, 0, 2);
+
+        var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0, 0, 0, 12) };
+        StyleButton(start, 151, true);
+        StyleButton(cancel, 86, false);
+        StyleButton(showChrome, 123, false);
+        StyleButton(openReport, 126, false);
+        actions.Controls.AddRange(new Control[] { start, cancel, showChrome, openReport });
+        layout.Controls.Add(actions, 0, 3);
+
+        var results = CreateCard(1, 3);
+        results.AutoSize = false;
+        results.Margin = new Padding(0);
+        results.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        results.RowStyles[2] = new RowStyle(SizeType.Percent, 100);
+        results.Controls.Add(SectionTitle("Tiến độ và kết quả"), 0, 0);
+        status.BackColor = Color.FromArgb(239, 246, 255);
+        status.ForeColor = Blue;
+        status.TextAlign = ContentAlignment.MiddleLeft;
+        status.Padding = new Padding(9, 0, 9, 0);
+        status.Margin = new Padding(0, 0, 0, 8);
+        results.Controls.Add(status, 0, 1);
+        log.Margin = new Padding(3, 0, 0, 0);
+        log.ForeColor = Ink;
+        results.Controls.Add(log, 0, 2);
+        layout.Controls.Add(results, 0, 4);
+        return layout;
+    }
+
+    private static TableLayoutPanel CreateCard(int columns, int rows)
+    {
+        var card = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = columns, RowCount = rows,
+            BackColor = Color.White, Margin = new Padding(0, 0, 0, 10), Padding = new Padding(16, 8, 16, 8) };
+        for (int row = 0; row < rows; row++) card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        return card;
+    }
+
+    private Label SectionTitle(string text)
+    {
+        return new Label { Text = text, Font = new Font(Font.FontFamily, 12, FontStyle.Bold), AutoSize = true, Margin = new Padding(0, 0, 0, 8) };
+    }
+
+    private static Label FieldLabel(string text)
+    {
+        return new Label { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 8, 0) };
+    }
+
+    private static void StyleButton(Button button, int width, bool primary)
+    {
+        button.AutoSize = false;
+        button.Size = new Size(width, 34);
+        button.Margin = new Padding(0, 0, 8, 0);
+        button.FlatStyle = FlatStyle.Flat;
+        button.FlatAppearance.BorderColor = primary ? Blue : Border;
+        button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(30, 64, 175) : Color.FromArgb(239, 246, 255);
+        button.BackColor = primary ? Blue : Color.White;
+        button.ForeColor = primary ? Color.White : Ink;
+        button.UseVisualStyleBackColor = false;
+    }
+
+    private void LoadCredentials()
+    {
+        if (!File.Exists(CredentialFile)) return;
+        byte[] clear = null;
+        try
+        {
+            clear = ProtectedData.Unprotect(File.ReadAllBytes(CredentialFile), null, DataProtectionScope.CurrentUser);
+            string[] fields = Encoding.UTF8.GetString(clear).Split(new[] { '\n' }, 2);
+            if (fields.Length != 2 || fields[0].Length == 0 || fields[1].Length == 0)
+                throw new InvalidDataException("Thông tin đăng nhập đã lưu không hợp lệ.");
+            username.Text = fields[0];
+            password.Text = fields[1];
+            remember.Checked = true;
+        }
+        catch (Exception error)
+        {
+            status.Text = "Không đọc được mật khẩu đã lưu. Hãy nhập lại.";
+            AppendLog(error.Message);
+        }
+        finally { if (clear != null) Array.Clear(clear, 0, clear.Length); }
+    }
+
+    private void SaveCredentials(string account, string secret)
+    {
+        if (!remember.Checked) { File.Delete(CredentialFile); return; }
+        SaveProtectedText(CredentialFile, account + "\n" + secret);
+    }
+
+    private void LoadTokenPin()
+    {
+        if (!File.Exists(TokenPinFile)) return;
+        rememberPin.Checked = true;
+        byte[] clear = null;
+        try
+        {
+            clear = ProtectedData.Unprotect(File.ReadAllBytes(TokenPinFile), null, DataProtectionScope.CurrentUser);
+            string pin = Encoding.UTF8.GetString(clear);
+            if (pin.Length == 0 || pin.IndexOfAny(new[] { '\r', '\n' }) >= 0)
+                throw new InvalidDataException();
+            tokenPin.Text = pin;
+        }
+        catch (Exception) { status.Text = "Không đọc được PIN Viettel đã lưu. Hãy nhập lại."; }
+        finally { if (clear != null) Array.Clear(clear, 0, clear.Length); }
+    }
+
+    private static void SaveProtectedText(string path, string text)
+    {
+        byte[] clear = Encoding.UTF8.GetBytes(text);
+        string temporary = path + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllBytes(temporary, ProtectedData.Protect(clear, null, DataProtectionScope.CurrentUser));
+            if (File.Exists(path)) File.Replace(temporary, path, null);
+            else File.Move(temporary, path);
+        }
+        finally
+        {
+            Array.Clear(clear, 0, clear.Length);
+            File.Delete(temporary);
+        }
+    }
+
+    private void ChooseReport(object sender, EventArgs args)
+    {
+        using (var dialog = new SaveFileDialog { Filter = "Báo cáo CSV (*.csv)|*.csv", DefaultExt = "csv", FileName = Path.GetFileName(reportPath.Text) })
+        {
+            if (dialog.ShowDialog(this) == DialogResult.OK) reportPath.Text = dialog.FileName;
+        }
+    }
+
+    private async void RunAudit(object sender, EventArgs args)
+    {
+        string output;
+        string account = username.Text.Trim();
+        string secret = password.Text;
+        bool signFiles = sign.Checked;
+        string pin = signFiles ? tokenPin.Text : "";
+        try
+        {
+            if (String.IsNullOrWhiteSpace(account) || String.IsNullOrEmpty(secret))
+                throw new ArgumentException("Hãy nhập tài khoản và mật khẩu CENM.");
+            if (account.IndexOfAny(new[] { '\r', '\n' }) >= 0 || secret.IndexOfAny(new[] { '\r', '\n' }) >= 0)
+                throw new ArgumentException("Tài khoản và mật khẩu phải nằm trên một dòng.");
+            if (pin.IndexOfAny(new[] { '\r', '\n' }) >= 0)
+                throw new ArgumentException("PIN USB Token phải nằm trên một dòng.");
+            if (fromYear.Value > toYear.Value) throw new ArgumentException("Từ năm phải nhỏ hơn hoặc bằng Đến năm.");
+            if (String.IsNullOrWhiteSpace(reportPath.Text)) throw new ArgumentException("Hãy chọn nơi lưu báo cáo.");
+            output = Path.GetFullPath(reportPath.Text.Trim());
+            if (!String.Equals(Path.GetExtension(output), ".csv", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Tên báo cáo phải có đuôi .csv.");
+            if (!Directory.Exists(Path.GetDirectoryName(output))) throw new ArgumentException("Thư mục lưu báo cáo chưa có.");
+            if (File.Exists(output)) throw new ArgumentException("Báo cáo đã tồn tại. Hãy chọn tên mới.");
+        }
+        catch (Exception error) { status.Text = error.Message; return; }
+
+        cancelFile = Path.Combine(appData, "cancel-" + Guid.NewGuid().ToString("N"));
+        int firstYear = (int)fromYear.Value;
+        int lastYear = (int)toYear.Value;
+        if (signFiles && MessageBox.Show(this,
+            String.Format("Ký Token (TC) trên CENM cho các PDF có số công chứng khớp trong khoảng {0}–{1}?\r\n\r\n" +
+                "Trong lượt này, Chrome của Audit sẽ cho phép hcm.cenm.vn kết nối với phần mềm USB Token trên máy.", firstYear, lastYear),
+            "Xác nhận ký số", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+        running = true;
+        chromeVisible = false;
+        ClearBrowser();
+        chromeTimer.Start();
+        fromYear.Enabled = toYear.Enabled = reportPath.Enabled = browse.Enabled = start.Enabled = openReport.Enabled =
+            username.Enabled = password.Enabled = remember.Enabled = sign.Enabled = tokenPin.Enabled = rememberPin.Enabled = false;
+        if (!rememberPin.Checked) tokenPin.Clear();
+        if (!remember.Checked) password.Clear();
+        cancel.Enabled = false;
+        log.Clear();
+        status.Text = "Đang mở Chrome và đăng nhập CENM…";
+        try
+        {
+            Directory.CreateDirectory(appData);
+            try { SaveCredentials(account, secret); }
+            catch (Exception error) { AppendLog("Không cập nhật được thông tin đăng nhập đã lưu. " + error.Message); }
+            if (signFiles && rememberPin.Checked)
+            {
+                try
+                {
+                    if (pin.Length == 0) File.Delete(TokenPinFile);
+                    else SaveProtectedText(TokenPinFile, pin);
+                }
+                catch (Exception) { AppendLog("Không cập nhật được PIN Viettel đã lưu."); }
+            }
+            cancel.Enabled = true;
+            IProgress<string> progress = new Progress<string>(ShowProgress);
+            int exitCode = await Task.Run(() => RunWorker(appData, firstYear, lastYear, output, account, secret, signFiles, pin, progress));
+            status.Text = File.Exists(cancelFile) ? "Đã dừng kiểm tra." :
+                exitCode == 0 && File.Exists(output) ? "Đã kiểm tra xong. Có thể mở báo cáo CSV." : "Kiểm tra dừng do lỗi. Xem nhật ký bên dưới.";
+        }
+        catch (Exception error) { status.Text = "Không hoàn tất kiểm tra."; AppendLog(error.Message); }
+        finally
+        {
+            chromeTimer.Stop();
+            ClearBrowser();
+            try { File.Delete(cancelFile); } catch (IOException error) { AppendLog(error.Message); }
+            catch (UnauthorizedAccessException error) { AppendLog(error.Message); }
+            completedReport = output;
+            openReport.Enabled = File.Exists(output);
+            running = cancel.Enabled = false;
+            fromYear.Enabled = toYear.Enabled = reportPath.Enabled = browse.Enabled = start.Enabled =
+                username.Enabled = password.Enabled = remember.Enabled = sign.Enabled = rememberPin.Enabled = true;
+            tokenPin.Enabled = sign.Checked;
+        }
+    }
+
+    private int RunWorker(string appData, int firstYear, int lastYear, string output, string account, string secret, bool signFiles,
+        string pin, IProgress<string> progress)
+    {
+        string workerRoot = Path.Combine(appData, "worker");
+        Assembly assembly = Assembly.GetExecutingAssembly();
+        string driverBuild;
+        using (var reader = new StreamReader(assembly.GetManifestResourceStream("driver-build.txt"))) driverBuild = reader.ReadToEnd().Trim();
+        foreach (string name in assembly.GetManifestResourceNames())
+        {
+            if (name == "driver-build.txt") continue;
+            string target = name == "chromedriver.exe"
+                ? Path.Combine(workerRoot, ".cenm-driver", driverBuild, "chromedriver-win64", name)
+                : Path.Combine(workerRoot, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            using (Stream source = assembly.GetManifestResourceStream(name))
+            using (FileStream destination = File.Create(target)) source.CopyTo(destination);
+        }
+        var info = new ProcessStartInfo
+        {
+            FileName = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
+            Arguments = "-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File \"" + Path.Combine(workerRoot, "CENMAudit.ps1") +
+                "\" -FromYear " + firstYear + " -ToYear " + lastYear + " -ReportPath \"" + output + "\" -ReadCredentialFromStdin -ControlChromeWindow" +
+                (signFiles ? " -SignWithToken" : ""),
+            WorkingDirectory = workerRoot,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        info.EnvironmentVariables["CENM_DATA_DIR"] = appData;
+        info.EnvironmentVariables["CENM_CANCEL_FILE"] = cancelFile;
+        info.EnvironmentVariables.Remove("CENM_RUN_LOG");
+        info.EnvironmentVariables.Remove("CENM_LOG_DIR");
+        using (var process = new Process { StartInfo = info })
+        {
+            process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs args) { if (args.Data != null) progress.Report(args.Data); };
+            process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs args) { if (args.Data != null) progress.Report(args.Data); };
+            process.Start();
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            using (var input = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false)))
+            {
+                input.WriteLine(account);
+                input.WriteLine(secret);
+                if (signFiles) input.WriteLine(pin);
+            }
+            process.WaitForExit();
+            return process.ExitCode;
+        }
+    }
+
+    private void RequestCancellation()
+    {
+        if (!cancel.Enabled) return;
+        try
+        {
+            File.WriteAllText(cancelFile, "");
+            cancel.Enabled = false;
+            status.Text = "Đang dừng và đóng Chrome…";
+        }
+        catch (Exception error) { AppendLog(error.Message); }
+    }
+
+    private void AppendLog(string line)
+    {
+        if (log.TextLength > 120000)
+        {
+            int firstLine = log.Text.IndexOf('\n', 60000);
+            if (firstLine >= 0)
+            {
+                log.Select(0, firstLine + 1);
+                log.SelectedText = "";
+            }
+        }
+        log.Select(log.TextLength, 0);
+        log.SelectionColor = line.Contains(" | KHỚP | ") || line.Contains(" | Đã ký Token (TC)") ? Color.FromArgb(21, 128, 61) :
+            line.Contains(" | SAI SỐ | ") || line.Contains("chưa kiểm tra hết") || line.Contains("Chưa xác nhận chữ ký") ? Color.FromArgb(185, 28, 28) : Ink;
+        log.SelectedText = line + Environment.NewLine;
+        log.Select(log.TextLength, 0);
+        log.ScrollToCaret();
+    }
+
+    private void ClearBrowser()
+    {
+        chromeProcess = 0;
+        chromeStartedAt = 0;
+        showChrome.Enabled = false;
+        showChrome.Text = "Xem Chrome";
+    }
+
+    private void ToggleChrome()
+    {
+        bool visible = !chromeVisible;
+        if (!CenmChromeWindows.SetOwnedVisible(chromeProcess, chromeStartedAt, visible, visible))
+        {
+            AppendLog("Cửa sổ Chrome của lượt kiểm tra chưa sẵn sàng.");
+            return;
+        }
+        chromeVisible = visible;
+        showChrome.Text = visible ? "Ẩn Chrome" : "Xem Chrome";
+    }
+
+    private void UpdateBrowser(string message)
+    {
+        if (message == "CLOSED") { ClearBrowser(); return; }
+        if (!running) return;
+        string[] identity = message.Split('|');
+        int process;
+        long startedAt;
+        if (identity.Length != 2 || !Int32.TryParse(identity[0], out process) ||
+            !Int64.TryParse(identity[1], out startedAt) || process <= 0 || startedAt <= 0) return;
+        chromeProcess = process;
+        chromeStartedAt = startedAt;
+        CenmChromeWindows.SetOwnedVisible(chromeProcess, chromeStartedAt, chromeVisible, false);
+        showChrome.Text = chromeVisible ? "Ẩn Chrome" : "Xem Chrome";
+        showChrome.Enabled = true;
+    }
+
+    private void ShowProgress(string line)
+    {
+        const string statusPrefix = "CENMAUDIT|STATUS|";
+        const string eventPrefix = "CENMAUDIT|EVENT|";
+        const string browserPrefix = "CENMAUDIT|BROWSER|";
+        const string attentionPrefix = "CENMAUDIT|ATTENTION|";
+        if (line.StartsWith(browserPrefix, StringComparison.Ordinal))
+        {
+            UpdateBrowser(line.Substring(browserPrefix.Length));
+            return;
+        }
+        if (line.StartsWith(attentionPrefix, StringComparison.Ordinal))
+        {
+            string message = line.Substring(attentionPrefix.Length);
+            if (running && cancel.Enabled)
+            {
+                status.Text = message;
+                chromeVisible = true;
+                if (CenmChromeWindows.SetOwnedVisible(chromeProcess, chromeStartedAt, true, true)) showChrome.Text = "Ẩn Chrome";
+            }
+            AppendLog(message);
+            return;
+        }
+        if (line.StartsWith(statusPrefix, StringComparison.Ordinal))
+        {
+            if (running && cancel.Enabled) status.Text = line.Substring(statusPrefix.Length);
+            return;
+        }
+        if (line.StartsWith(eventPrefix, StringComparison.Ordinal))
+        {
+            string message = line.Substring(eventPrefix.Length);
+            if (running && cancel.Enabled) status.Text = message;
+            AppendLog(message);
+            return;
+        }
+        if (line.StartsWith("Da dien Tu ngay ", StringComparison.Ordinal) ||
+            line.StartsWith("Da xac nhan che do Tat ca", StringComparison.Ordinal) ||
+            line.StartsWith("Dang cho hai input", StringComparison.Ordinal)) return;
+        AppendLog(line);
+    }
+}
