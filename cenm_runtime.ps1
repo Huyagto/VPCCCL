@@ -121,13 +121,19 @@ function Assert-CenmNotCancelled {
 }
 
 function Invoke-CenmReadWithRecovery {
-    param([string]$SessionId, [string]$Number, [scriptblock]$Operation)
+    param([string]$SessionId, [string]$Number, [scriptblock]$Operation, [scriptblock]$GetProgress)
     $attempt = 0
+    $lastProgress = if ($GetProgress) { & $GetProgress }
     while ($true) {
         try { return (& $Operation) }
         catch {
             if ($script:CenmUploadInProgress -and (Test-CenmMissingConnection -Record $_)) { throw }
             if (-not (Test-CenmVerificationConnectionError -Record $_)) { throw }
+            if ($GetProgress) {
+                $currentProgress = & $GetProgress
+                if ($currentProgress -gt $lastProgress) { $attempt = 0 }
+                $lastProgress = $currentProgress
+            }
             $attempt++
             if ($attempt -gt 3) { throw 'Khong the khoi phuc trang sau 3 lan. Da dung; cac file da luu duoc giu nguyen. Xem log de kiem tra.' }
             Write-CenmLog 'READ_RETRY' @{ Attempt = $attempt; Number = $Number; Error = (Get-CenmErrorText $_) }

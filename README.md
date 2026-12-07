@@ -21,15 +21,27 @@
 
 ## Kiểm tra hồ sơ với CENMAudit
 
-Mở ứng dụng riêng `dist/CENMAudit-v1.3.6.exe` trên Windows. Nhập tài khoản và mật khẩu CENM, chọn **Từ năm**, **Đến năm** và nơi lưu CSV, rồi bấm **Bắt đầu kiểm tra**. Tích **Ghi nhớ đăng nhập** để lưu đăng nhập bằng cơ chế mã hóa của tài khoản Windows hiện tại. Bỏ tích để xóa thông tin đã lưu.
+Mở ứng dụng riêng `dist/CENMAudit-v1.3.27.exe` trên Windows. Nhập tài khoản và mật khẩu CENM, chọn **Từ năm**, **Đến năm** và nơi lưu CSV trên màn hình chính. Chọn **Chỉ ký Token (TC)** rồi bấm **Bắt đầu ký** để ký tất cả tệp đủ điều kiện trong khoảng năm. Chọn **Đối chiếu PDF** rồi bấm **Bắt đầu kiểm tra** để đọc số công chứng trong PDF. Tích **Ghi nhớ đăng nhập** để lưu đăng nhập bằng cơ chế mã hóa của tài khoản Windows hiện tại. Bỏ tích để xóa thông tin đã lưu.
 
 Kết quả trên màn hình ghi ngày hồ sơ, số hồ sơ, trang, kết quả đối chiếu và kết quả ký trên cùng một dòng cho mỗi tệp. Nếu danh sách CENM thiếu ngày, màn hình ghi tháng đang kiểm tra. Cột `DossierDate` trong CSV ghi ngày hồ sơ khi có.
 
 Chrome chạy ẩn khi bắt đầu. Trong lúc kiểm tra, bấm **Xem Chrome** để theo dõi các thao tác trên CENM và bấm **Ẩn Chrome** để tiếp tục chạy nền. Mục **Tiến độ và kết quả** hiển thị hồ sơ đang xử lý và tô màu kết quả khớp, sai số và chữ ký đã xác nhận.
 
-Để vừa đối chiếu vừa ký, cắm USB Token Viettel, chọn **Ký Token (TC) sau khi đối chiếu khớp PDF** và xác nhận khoảng năm. Lượt ký cấp quyền kết nối phần mềm trên máy cho `hcm.cenm.vn` trong phiên Chrome của Audit. Nhập PIN vào ô **PIN Viettel** để ứng dụng tự nhập khi hộp thoại Viettel xuất hiện ở từng lần ký. Chọn **Ghi nhớ PIN** để lưu PIN khi bắt đầu lượt ký và dùng lại ở các lần mở sau. Windows mã hóa PIN theo tài khoản hiện tại. Bỏ tích để xóa PIN đã lưu. Nếu cửa sổ vẫn chờ, nhập PIN trực tiếp vào cửa sổ Token. Cột `SignatureStatus` và chi tiết từng tệp trong `AttachmentChecks` ghi kết quả ký theo dấu **TC ký** sau khi tải lại hồ sơ.
+Chế độ **Chỉ ký Token (TC)** thao tác trực tiếp trên danh sách tệp của CENM và đánh dấu PDF để đối chiếu sau. Lượt ký cấp quyền kết nối phần mềm trên máy cho `hcm.cenm.vn` trong phiên Chrome của Audit. Nhập PIN vào ô **PIN Viettel** để ứng dụng tự nhập khi hộp thoại Viettel xuất hiện ở từng lần ký. Chọn **Ghi nhớ PIN** để lưu PIN khi bắt đầu lượt ký và dùng lại ở các lần mở sau. Windows mã hóa PIN theo tài khoản hiện tại. Bỏ tích để xóa PIN đã lưu. Nếu cửa sổ vẫn chờ, nhập PIN trực tiếp vào cửa sổ Token. Cột `SignatureStatus` và chi tiết từng tệp trong `AttachmentChecks` ghi kết quả ký theo dấu **TC ký** sau khi tải lại hồ sơ.
+
+Khi một lần ký gặp lỗi, ứng dụng tải lại hồ sơ. Nếu CENM xác nhận tệp chưa có dấu TC ký và lần trước chưa báo thành công, ứng dụng thử lại một lần. Nếu vẫn chưa xác nhận được chữ ký, ứng dụng ghi trạng thái của tệp đó và tiếp tục ký các tệp sau. Có thể chạy lại cùng khoảng năm với tên báo cáo mới để thử các tệp chưa ký. Ứng dụng bỏ qua tệp đã có dấu TC ký.
+
+Nếu cửa sổ ký che danh sách và chưa tự đóng, ứng dụng mở lại phiên Chrome và tiếp tục tháng đang xử lý. Các hồ sơ đã ghi trong lượt này được bỏ qua khi khôi phục.
+
+Khi đang ký và hộp thoại PIN Viettel đang mở, nút **Điền PIN** gửi yêu cầu sử dụng PIN đã cung cấp cho lượt hiện tại. Ứng dụng kiểm tra tiến trình Viettel và chỉ điền vào ô PIN còn trống.
 
 App tự đăng nhập và quét từng tháng trong khoảng năm đã chọn. Cửa sổ hiển thị hồ sơ đang xử lý, số trên CENM và số đọc được trong từng PDF. Khi hoàn tất, bấm **Mở báo cáo**. Nút **Dừng** kết thúc lượt kiểm tra và giữ phần CSV đã ghi. Dòng `PERIOD_ERROR` trong CSV đánh dấu tháng chưa kiểm tra hết.
+
+Mở **Lịch sử kiểm tra** để chọn báo cáo gần đây hoặc bấm **Chọn CSV cũ…**. Sau lượt ký, chọn **Đối chiếu PDF** trên màn hình chính rồi lọc **Chưa đối chiếu PDF** trong lịch sử. Đánh dấu các hồ sơ cần xử lý rồi bấm **Chạy lại hồ sơ đã chọn**. Các bộ lọc khác gồm **Chưa có tệp đính kèm**, **Chưa đọc được PDF** và **Chưa kiểm tra xong**. Ứng dụng tìm đúng ID hồ sơ trong các tháng liên quan, kiểm tra danh sách tệp hiện tại trên CENM và ghi ra CSV mới. Hồ sơ vẫn chưa tìm thấy được ghi là `RETRY_PENDING` để có thể chọn lại sau.
+
+Chế độ **Đối chiếu PDF** dùng lại kết quả khớp hoặc sai số đã lưu cho cùng tài khoản, ID hồ sơ, ID tệp và số công chứng CENM. Số PDF đã lưu được ghi với `Source=CACHE` trong chi tiết từng tệp. Tệp đã ký vẫn được đọc khi chưa có kết quả đối chiếu lưu. Chọn **Chạy lại hồ sơ đã chọn** trong lịch sử để đọc lại PDF.
+
+Tổng kết Token (TC) hiển thị riêng số tệp ký mới, số tệp đã có chữ ký và số tệp chưa xác nhận được chữ ký trong lượt chạy.
 
 Có thể chạy cùng chức năng từ PowerShell nếu đang làm việc trong thư mục mã nguồn.
 
@@ -37,7 +49,15 @@ Có thể chạy cùng chức năng từ PowerShell nếu đang làm việc tron
 powershell -NoProfile -ExecutionPolicy Bypass -File .\CENMAudit.ps1 -FromYear 2022 -ToYear 2022
 ```
 
+Thêm `-SignOnly` để chạy chế độ chỉ ký Token. Tham số `-SignWithToken` tiếp tục hỗ trợ lượt đối chiếu kết hợp ký từ PowerShell.
+
 CENMAudit quét từng trang hồ sơ theo năm và ghi báo cáo CSV vào thư mục đang làm việc. Có thể chỉ định tệp báo cáo bằng `-ReportPath`. App bấm **Xem File** cho từng tệp đính kèm và dùng OCR của Windows để đọc số từ tối đa bốn trang cuối. Với bản scan có số đóng dấu lệch dòng, app đọc thêm vùng giữa **Số công chứng** và **Quyển số**. Tệp được tải vào thư mục tạm và xóa sau khi xử lý.
+
+Khi cách đọc thông thường thiếu số, ứng dụng có thể định vị hàng số nhờ dòng chấm in sẵn và đọc lại với hai vùng cắt. Số từ cách đọc này được dùng khi cả hai vùng đọc đủ sáu chữ số và thống nhất.
+
+Khi các cách cắt hàng số cho kết quả mâu thuẫn, ứng dụng đọc lại ở hai độ phân giải. Kết quả chỉ được chọn nếu có đúng một số được xác nhận ở cả hai độ phân giải và cả hai chiều cao cắt. Nếu tệp chưa tải thành công, ứng dụng mở lại hồ sơ và thử tải thêm một lần.
+
+Bộ mẫu `cenm_audit_ocr_forms.json` đi kèm ứng dụng lưu các nhãn, mã biểu mẫu và cách đọc dấu số đã kiểm chứng. Khi chưa tìm được số, ứng dụng thử định vị lại biểu mẫu ở các độ phân giải khác và yêu cầu hai lần đọc vùng số thống nhất. Có thể bổ sung mã biểu mẫu của văn phòng bằng cách tạo `%LOCALAPPDATA%\CENMAudit\ocr-forms.local.json` với trường `formCodes`, ví dụ `{"formCodes":["VPCC-SCC"]}`. Chỉ lưu mã biểu mẫu in trên trang trong tệp này. Không cần lưu PDF hay số công chứng vào bộ mẫu.
 
 - `NOT_UPLOADED` trong cột `UploadStatus` nghĩa là hồ sơ chưa có tệp lưu.
 - `MATCH` và `MISMATCH` trong cột `ContentStatus` cho biết số đọc được trùng hoặc khác số trên CENM.

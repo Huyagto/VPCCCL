@@ -90,7 +90,13 @@ return cell;
         $cell=Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{script=$script;args=@($RowId)}
         $elementId=$cell.'element-6066-11e4-a52e-4f735466cecf'
         if(-not $elementId){throw 'Khong lay duoc o ho so de chon dong.'}
-        $null=Invoke-WebDriver POST "/session/$SessionId/element/$elementId/click" @{}
+        try { $null=Invoke-WebDriver POST "/session/$SessionId/element/$elementId/click" @{} }
+        catch {
+            if (-not $Audit -or -not (Test-CenmAuditSigningOverlayError $_)) { throw }
+            Write-CenmAuditProgress STATUS 'Cửa sổ ký của CENM đang che danh sách hồ sơ. Đang chờ cửa sổ đóng…'
+            if (Wait-CenmAuditSigningOverlay -SessionId $SessionId) { continue }
+            throw 'CENM_RELOGIN_REQUIRED: Cửa sổ ký của CENM vẫn đang che danh sách hồ sơ.'
+        }
         # Let GridX update its selected row before forcing a server refresh.
         Start-Sleep -Milliseconds 600
         Wait-CenmPageIdle -SessionId $SessionId
@@ -451,6 +457,11 @@ function Test-CenmVerificationConnectionError {
 
 function Resolve-CenmVerificationConnection {
     param([string]$SessionId, $Record)
+    if ($Audit -and $auditDownloadDirectory -and $Record -and (Test-CenmVerificationConnectionError -Record $Record)) {
+        Write-CenmAuditProgress STATUS 'Mất kết nối CENM. Đang mở phiên Chrome mới để tiếp tục tháng đang kiểm tra…'
+        Reset-CenmAuditDownloadSession -SessionId $SessionId -Directory $auditDownloadDirectory -SkipLogout
+        return
+    }
     # Any error classified as a connection failure gets a fresh authenticated
     # tab. Retrying the same broken page is what previously led to Retry/Cancel.
     $relogin = $Record -and (Test-CenmVerificationConnectionError -Record $Record)

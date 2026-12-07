@@ -94,17 +94,20 @@ function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null) {
     if ($script:CenmActiveSessionId -and $Path -match '^/session/[^/]+') {
         $Path = $Path -replace '^/session/[^/]+', ('/session/' + $script:CenmActiveSessionId)
     }
-    # Inspect native alerts before DOM/navigation commands. Never replay the
-    # interrupted command here: it may be an upload or deletion.
-    if ($Path -match '^/session/([^/]+)/' -and $Path -notmatch '/alert/' -and
-        $Path -notmatch '/window(?:/|$)' -and (Get-Command Test-CenmRecoverableConnectionText -ErrorAction SilentlyContinue)) {
-        $activeId=([regex]::Match($Path,'^/session/([^/]+)/')).Groups[1].Value
+    # Inspect alerts before DOM/navigation commands.
+    $activeId = ([regex]::Match($Path,'^/session/([^/]+)/')).Groups[1].Value
+    $connectionCheck = Get-Command Test-CenmRecoverableConnectionText -ErrorAction SilentlyContinue
+    $checkAlerts = $activeId -and $Path -notmatch '/alert/|/window(?:/|$)'
+    if ($checkAlerts -and ($Audit -or $connectionCheck)) {
         $notice=$null
         try { $notice=Invoke-WebDriver GET "/session/$activeId/alert/text" }
         catch { if ($_.ErrorDetails.Message -notmatch 'no such alert') { throw } }
-        if ($notice -and (Test-CenmRecoverableConnectionText -Text $notice)) {
+        if ($notice -and $connectionCheck -and (Test-CenmRecoverableConnectionText -Text $notice)) {
             Write-CenmLog 'CONNECTION_ALERT_DETECTED' @{Message=$notice;BlockedPath=$Path}
             throw "CENM_RELOGIN_REQUIRED: $notice"
+        }
+        if ($Audit -and $notice) {
+            $null = Close-CenmAuditSigningSuccessNotice -SessionId $activeId -Text $notice -IgnoreAttempt:($Path -like '*/element/*/click')
         }
     }
     $request = @{ Method = $Method; Uri = "$baseUrl$Path"; TimeoutSec = 15 }
@@ -112,14 +115,40 @@ function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null) {
         $request.ContentType = 'application/json; charset=utf-8'
         $request.Body = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 15 -Compress))
     }
-    try { return (Invoke-RestMethod @request).value }
-    catch {
-        if ($Audit -and $Path -like '*/alert/text' -and $_.ErrorDetails.Message -match 'no such alert') { throw }
-        if ((Get-Command Test-CenmMissingConnection -ErrorAction SilentlyContinue) -and (Test-CenmMissingConnection $_)) {
-            Write-CenmLog 'CONNECTION_ALERT_DETECTED' @{Message=(Get-CenmErrorText $_);BlockedPath=$Path}
+    $retried = $false
+    while ($true) {
+        try {
+            if ($Audit -and $Path -like '*/alert/text') {
+                # ChromeDriver sends UTF-8 JSON. Windows PowerShell can guess the wrong charset.
+                $response = Invoke-WebRequest -UseBasicParsing @request
+                try {
+                    $reader = [IO.StreamReader]::new($response.RawContentStream,[Text.Encoding]::UTF8)
+                    try { return ($reader.ReadToEnd() | ConvertFrom-Json).value }
+                    finally { $reader.Dispose() }
+                } finally { $response.RawContentStream.Dispose() }
+            }
+            return (Invoke-RestMethod @request).value
         }
-        Write-CenmLog 'WEBDRIVER_ERROR' @{ Method = $Method; Path = $Path; Error = (Get-CenmErrorText $_) }
-        throw
+        catch {
+            if ($Audit -and $Path -like '*/alert/text' -and $_.ErrorDetails.Message -match 'no such alert') { throw }
+            if ($Audit -and $checkAlerts -and -not $retried -and $_.ErrorDetails.Message -match 'unexpected alert open') {
+                $notice = $null
+                try { $notice = Invoke-WebDriver GET "/session/$activeId/alert/text" }
+                catch { if ($_.ErrorDetails.Message -notmatch 'no such alert') { throw } }
+                if ($notice -and (Close-CenmAuditSigningSuccessNotice -SessionId $activeId -Text $notice)) {
+                    # Audit scripts select or read data. Signing uses a separate element click, which is never replayed.
+                    if ($Method -eq 'GET' -or $Path -like '*/execute/sync' -or $Path -like '*/url') {
+                        $retried = $true
+                        continue
+                    }
+                }
+            }
+            if ((Get-Command Test-CenmMissingConnection -ErrorAction SilentlyContinue) -and (Test-CenmMissingConnection $_)) {
+                Write-CenmLog 'CONNECTION_ALERT_DETECTED' @{Message=(Get-CenmErrorText $_);BlockedPath=$Path}
+            }
+            Write-CenmLog 'WEBDRIVER_ERROR' @{ Method = $Method; Path = $Path; Error = (Get-CenmErrorText $_) }
+            throw
+        }
     }
 }
 
@@ -176,9 +205,9 @@ function New-CenmOwnedChrome {
 }
 
 function Reset-CenmAuditDownloadSession {
-    param([string]$SessionId,[string]$Directory)
+    param([string]$SessionId,[string]$Directory,[switch]$SkipLogout)
     Assert-CenmNotCancelled
-    $null = Invoke-CenmLogout -SessionId $SessionId -Quiet
+    if (-not $SkipLogout) { $null = Invoke-CenmLogout -SessionId $SessionId -Quiet }
     Close-CenmOwnedChrome
     foreach ($file in Get-ChildItem -LiteralPath $Directory -File -Force -ErrorAction Stop) {
         Remove-Item -LiteralPath $file.FullName -Force
@@ -417,6 +446,10 @@ try {
     }
     if (-not $ready) { throw 'Khong khoi dong duoc ChromeDriver.' }
     if ($Audit) {
+        if ($accountKey) {
+            $cacheRoot = if ($env:CENM_DATA_DIR) { $env:CENM_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'CENMAudit' }
+            $Audit.CheckCachePath = Join-Path $cacheRoot "checks-$accountKey.jsonl"
+        }
         $auditDownloadDirectory = Join-Path ([IO.Path]::GetTempPath()) ('CENMAudit-' + [guid]::NewGuid().ToString('N'))
         $null = New-Item -ItemType Directory -Path $auditDownloadDirectory
         New-CenmOwnedChrome

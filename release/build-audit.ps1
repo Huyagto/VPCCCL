@@ -5,11 +5,12 @@ $build = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'driver-build.txt') 
 $driver = Join-Path $root ".cenm-driver/$build/chromedriver-win64/chromedriver.exe"
 $dist = Join-Path $root 'dist'
 $null = New-Item -ItemType Directory -Path $dist -Force
-$outputName = 'CENMAudit-v1.3.6.exe'
+$outputName = 'CENMAudit-v1.3.27.exe'
 $output = Join-Path $dist $outputName
 $arguments = @('/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001',
-    '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', '/reference:System.Security.dll', "/out:$output")
-foreach ($file in @('CENMAudit.ps1','cenm_audit.ps1','cenm_audit_pdf.ps1','CenmAuditOcrRaster.cs','cenm_audit_token.ps1','cenm_webdriver.ps1',
+    '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', '/reference:System.Security.dll',
+    '/reference:System.Web.Extensions.dll', '/reference:Microsoft.VisualBasic.dll', "/out:$output")
+foreach ($file in @('CENMAudit.ps1','cenm_audit.ps1','cenm_audit_pdf.ps1','cenm_audit_ocr_forms.json','CenmAuditOcrRaster.cs','cenm_audit_token.ps1','cenm_webdriver.ps1',
     'cenm_runtime.ps1','cenm_dates.ps1','cenm_batch.ps1','cenm_ui.ps1','cenm_client.ps1',
     'cenm_client_jobs.ps1','cenm_client_rows.ps1','cenm_windows.ps1','CenmChromeWindows.cs','cenm_history.ps1','cenm_errors.ps1')) {
     $arguments += '/resource:' + (Join-Path $root $file) + ',' + $file
@@ -17,6 +18,7 @@ foreach ($file in @('CENMAudit.ps1','cenm_audit.ps1','cenm_audit_pdf.ps1','CenmA
 $arguments += "/resource:$driver,chromedriver.exe"
 $arguments += '/resource:' + (Join-Path $PSScriptRoot 'driver-build.txt') + ',driver-build.txt'
 $arguments += Join-Path $PSScriptRoot 'AuditLauncher.cs'
+$arguments += Join-Path $PSScriptRoot 'AuditHistoryDialog.cs'
 $arguments += Join-Path $root 'CenmChromeWindows.cs'
 & $compiler @arguments
 if ($LASTEXITCODE -ne 0) { throw 'CENMAudit build failed.' }

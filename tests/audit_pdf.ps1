@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$SamplePdf,
     [Parameter(Mandatory)][string]$ExpectedNumber,
+    [switch]$SignOnly,
     [switch]$NativeGridMark,
     [switch]$TestTokenPermission
 )
@@ -13,6 +14,7 @@ $root = Split-Path $PSScriptRoot -Parent
 function Assert-CenmNotCancelled {}
 $script:periods = [Collections.Generic.HashSet[string]]::new()
 $script:recoveryCount = 0
+$script:sampleNotaryNumber = $ExpectedNumber
 function Test-CenmVerificationConnectionError { param($Record) $Record.Exception.Message -eq 'Fixture connection lost' }
 function Resolve-CenmVerificationConnection { $script:recoveryCount++ }
 function Set-CenmDateRange {
@@ -27,6 +29,8 @@ function Set-CenmAllUsers {}
 function Click-CenmNotarizationTab {}
 function Set-CenmListPage {
     if ($script:currentPeriod -eq '01/2020') { return @{total=1; rows=@(@{id='101'; number='HS1'})} }
+    if ($script:currentPeriod -eq '01/2022') { return @{total=1; rows=@(@{id='104'; number='HS4'})} }
+    if ($script:currentPeriod -eq '01/2023') { return @{total=1; rows=@(@{id='105'; number='HS5'})} }
     if ($script:currentPeriod -eq '12/2026') { return @{total=1; rows=@(@{id='102'; number='HS2'})} }
     return @{total=0; rows=@()}
 }
@@ -37,7 +41,15 @@ function Select-CenmDossierRow {
         args=@($RowId,(Get-CenmSelectedCC))
     }
 }
-function Get-CenmSelectedCC { if ($script:currentPeriod -eq '01/2020') { $ExpectedNumber } else { [string]([long]$ExpectedNumber + 1) } }
+function Get-CenmSelectedCC {
+    if ($script:currentPeriod -eq '01/2022') { return '' }
+    if ($script:currentPeriod -eq '01/2020') { return $script:sampleNotaryNumber }
+    [string]([long]$script:sampleNotaryNumber + 1)
+}
+$script:readNotaryNumber = ${function:Get-CenmAuditPdfNotaryNumber}
+function Get-CenmAuditPdfNotaryNumber([string]$Path) {
+    if ($script:currentPeriod -ne '01/2022') { & $script:readNotaryNumber $Path }
+}
 
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $listener.Start()
@@ -47,6 +59,9 @@ function Invoke-WebDriver {
     param($Method,$Path,$Body)
     $request = @{Method=$Method; Uri="http://127.0.0.1:$port$Path"; TimeoutSec=15}
     if ($null -ne $Body) {
+        if (@($Body.args).Count -gt 2 -and $Body.args[2] -eq 'TokenState') {
+            $Body.script = "if (window.retryNeeded) { window.retryNeeded = false; throw new Error('Fixture status read failed'); }`n" + $Body.script
+        }
         $request.ContentType = 'application/json; charset=utf-8'
         $request.Body = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 15 -Compress))
     }
@@ -128,6 +143,8 @@ document.body.innerHTML = '<input id="ctl00_ContentPlaceHolder1_so_cc"><table id
  '<tr hang="2"><td>&gt;</td><td cot="ten">Other</td><td cot="loai">HS</td><td></td><td></td><td><input id="other" type="checkbox"></td></tr>' +
  '</table><input id="view" type="button" value="Xem File"><input id="sign" type="button" value="K.s\u1ed1 Token(TC)">';
 window.signClicks = 0;
+window.viewClicks = 0;
+window.failedSignClicks = 0;
 window.markClicks = 0;
 window.markFixture = event => {
     if (!event.isTrusted) return;
@@ -151,11 +168,17 @@ window.renderSignature = () => {
 document.getElementById('sign').onclick = () => {
     const selected = nativeGridMark ? fields.chon === 'X' : document.getElementById('mark').checked;
     if (!selected || otherFields.chon || document.getElementById('other').checked) throw Error('Wrong rows selected!');
+    if (window.b_so_id === '105' || (window.b_so_id === '104' && window.failedSignClicks === 0)) {
+        window.failedSignClicks++;
+        window.retryNeeded = true;
+        return;
+    }
     window.signClicks++;
     signatures.add(window.b_so_id);
     window.renderSignature();
 };
 document.getElementById('view').onclick = () => {
+    window.viewClicks++;
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([Uint8Array.from(atob(pdf), char => char.charCodeAt(0))], {type:'application/pdf'}));
     link.download = 'attachment.pdf';
@@ -164,24 +187,29 @@ document.getElementById('view').onclick = () => {
 '@
     $null = Invoke-WebDriver POST "/session/$id/execute/sync" @{script=$script; args=@($base64,[bool]$NativeGridMark)}
     try {
-        Invoke-CenmAudit -SessionId $id -FromYear 2020 -ToYear 2026 -ReportPath $report -DownloadDirectory $download -SignWithToken
+        Invoke-CenmAudit -SessionId $id -FromYear 2020 -ToYear 2026 -ReportPath $report -DownloadDirectory $download -SignWithToken:(!$SignOnly) -SignOnly:$SignOnly
         throw 'Audit should report one incomplete month'
     } catch { if ($_.Exception.Message -notmatch 'PERIOD_ERROR') { throw } }
     $rows = @(Import-Csv -LiteralPath $report)
     $row = $rows[0]
     $details = @($row.AttachmentChecks | ConvertFrom-Json | ForEach-Object { $_ })
-    if ($row.UploadStatus -ne 'UPLOADED' -or $row.ContentStatus -ne 'MATCH' -or $row.SignatureStatus -ne 'SIGNED' -or
-        $details.Count -ne 1 -or
-        (($details[0].Numbers -join '') -replace '^0+(?=\d)', '') -ne ($ExpectedNumber -replace '^0+(?=\d)', '')) {
+    $matched = if ($SignOnly) { 'REVIEW_DEFERRED' } else { 'MATCH' }
+    $unreadable = if ($SignOnly) { 'REVIEW_DEFERRED' } else { 'NUMBER_NOT_FOUND' }
+    $mismatched = if ($SignOnly) { 'REVIEW_DEFERRED' } else { 'MISMATCH' }
+    if ($row.UploadStatus -ne 'UPLOADED' -or $row.ContentStatus -ne $matched -or $row.SignatureStatus -ne 'SIGNED' -or
+        $details.Count -ne 1 -or (-not $SignOnly -and
+        (($details[0].Numbers -join '') -replace '^0+(?=\d)', '') -ne ($ExpectedNumber -replace '^0+(?=\d)', ''))) {
         throw ($row | ConvertTo-Json -Compress)
     }
-    if ($script:periods.Count -ne 84 -or $script:recoveryCount -ne 1 -or $rows.Count -ne 3 -or
+    if ($script:periods.Count -ne 84 -or $script:recoveryCount -ne 1 -or $rows.Count -ne 5 -or
         $rows[1].Period -ne '02/2021' -or $rows[1].UploadStatus -ne 'PERIOD_ERROR' -or
-        $rows[2].Period -ne '12/2026' -or $rows[2].ContentStatus -ne 'MISMATCH' -or $rows[2].SignatureStatus -ne 'SKIPPED_UNVERIFIED') {
-        throw 'Audit did not recover and visit all 84 months, or it failed to report the incomplete month and final mismatch.'
+        $rows[2].ContentStatus -ne $unreadable -or $rows[2].SignatureStatus -ne 'SIGNED' -or
+        $rows[3].SignatureStatus -ne 'SIGN_UNCONFIRMED' -or
+        $rows[4].Period -ne '12/2026' -or $rows[4].ContentStatus -ne $mismatched -or $rows[4].SignatureStatus -ne 'SIGNED') {
+        throw 'Audit did not report the unconfirmed signature and continue signing subsequent attachments.'
     }
     $attachment = @{name='Attachment A'; type='VB'; id='a1'}
-    $token = @{Results=@{}; Paused=$false}
+    $token = @{Results=@{}}
     $script:currentPeriod = '01/2020'
     Select-CenmDossierRow -SessionId $id -RowId '101'
     if ((Invoke-CenmAuditTokenSign -SessionId $id -RowId '101' -ExpectedNumber $ExpectedNumber -Attachment $attachment -State $token) -ne 'ALREADY_SIGNED') {
@@ -190,14 +218,29 @@ document.getElementById('view').onclick = () => {
     Select-CenmDossierRow -SessionId $id -RowId '103'
     $null = Invoke-WebDriver POST "/session/$id/execute/sync" @{script='window.markOtherFixture();';args=@()}
     if ((Invoke-CenmAuditTokenSign -SessionId $id -RowId '103' -ExpectedNumber $ExpectedNumber -Attachment $attachment -State $token) -ne 'SIGN_NOT_STARTED' -or
-        (Invoke-WebDriver POST "/session/$id/execute/sync" @{script='return window.signClicks;';args=@()}) -ne 1) {
-        throw 'Token was invoked for an ambiguous, mismatched, or already signed attachment'
+        (Invoke-WebDriver POST "/session/$id/execute/sync" @{script='return window.signClicks;';args=@()}) -ne 3) {
+        throw 'Unexpected number of Token submissions'
     }
-    if ($NativeGridMark -and (Invoke-WebDriver POST "/session/$id/execute/sync" @{script='return window.markClicks;';args=@()}) -ne 1) {
-        throw 'Column X did not receive exactly one real mouse action'
+    if ((Invoke-WebDriver POST "/session/$id/execute/sync" @{script='return window.failedSignClicks;';args=@()}) -ne 3) {
+        throw 'Signing retry fixture did not retry each unsuccessful attachment once'
     }
+    if ($NativeGridMark -and (Invoke-WebDriver POST "/session/$id/execute/sync" @{script='return window.markClicks;';args=@()}) -ne 6) {
+        throw 'Column X did not receive one real mouse action per signing attempt'
+    }
+    $null = Invoke-WebDriver POST "/session/$id/execute/sync" @{
+        script = 'const p=document.createElement("div"); p.id="popup_kyso"; p.style="position:fixed;inset:0"; document.body.appendChild(p);'
+        args = @()
+    }
+    $pending = Get-CenmAuditAttachmentControl -SessionId $id -RowId '103' -Attachment $attachment -Action TokenState -ExpectedNumber $ExpectedNumber
+    if ($pending.state -ne 'SIGNING_PENDING') { throw 'Visible signing popup was not treated as pending' }
     if (Get-ChildItem -LiteralPath $download -Force) { throw 'Download survived the audit.' }
-    'PASS: monthly audit, OCR matched only one PDF, X checked before Token (TC), signature confirmed on reload, duplicate and ambiguous marks skipped.'
+    if ($SignOnly) {
+        if ($script:CenmOcrEngine -or (Invoke-WebDriver POST "/session/$id/execute/sync" @{script='return window.viewClicks;';args=@()}) -ne 0) {
+            throw 'Sign-only mode accessed PDF review or initialized OCR'
+        }
+        'PASS: sign-only scanned the full year range without opening any PDF or starting OCR.'
+    }
+    'PASS: signing continued after an unconfirmed signature and still skipped ambiguous or previously signed attachments.'
 } finally {
     if ($id) { try { $null = Invoke-WebDriver DELETE "/session/$id" } catch {} }
     if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id }

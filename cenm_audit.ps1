@@ -27,12 +27,16 @@ const nameKey = value => normalize(value).replace(/\.pdf$/, '');
 const typeKey = value => ({'văn bản':'vb','hồ sơ':'hs'}[normalize(value)] || normalize(value));
 const files = [];
 for (const record of saved) {
-    const file = {name: record.ten || '', type: record.loai || '', id: record.id_file || ''};
+    const revision = ['goc','duongdan','ngay_cn','ngay_sua','dungluong'].map(key => record[key] || '');
+    const file = {name: record.ten || '', type: record.loai || '', id: record.id_file || '', revision};
     const duplicate = files.find(other => nameKey(other.name) === nameKey(file.name) &&
         (!other.type || !file.type || typeKey(other.type) === typeKey(file.type)) &&
         (!other.id || !file.id || other.id === file.id));
     if (!duplicate) files.push(file);
-    else if (!duplicate.id) duplicate.id = file.id;
+    else {
+        if (!duplicate.id) duplicate.id = file.id;
+        duplicate.revision = duplicate.revision.map((value, index) => value || revision[index]);
+    }
 }
 return { files };
 '@
@@ -46,6 +50,14 @@ function Get-CenmAuditAttachmentControl {
     $script = @'
 const [id, attachment, action, expected, allowModelOnly] = arguments;
 if (String(window.b_so_id) !== id) throw new Error('Selected dossier changed');
+let signingPopupVisible = false;
+if (action === 'TokenState') {
+    const popup = document.getElementById('popup_kyso');
+    if (popup && popup.getClientRects().length) {
+        const style = getComputedStyle(popup);
+        signingPopupVisible = style.visibility !== 'hidden' && style.pointerEvents !== 'none';
+    }
+}
 const grid = document.getElementById('ctl00_ContentPlaceHolder1_GR_fi');
 if (!grid || typeof GridX_Fas_layGtriA !== 'function') throw new Error('Attachment selection unavailable');
 const normalize = value => String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -74,13 +86,14 @@ const candidates = action !== 'View' ? (identified.length ? identified : matchin
     (attachment.id ? [...new Set([...matching, ...rows])] : matching);
 const confirmed = candidates.find(row => {
     if (String(window.b_so_id) !== id) throw new Error('Selected dossier changed');
-    if (action !== 'VerifyTokenMark') row.cells[0].click();
+    if (action !== 'VerifyTokenMark' && !signingPopupVisible) row.cells[0].click();
     if (String(window.b_so_id) !== id) throw new Error('Selected dossier changed');
     if (attachment.id) return selected('id_file') === attachment.id;
     return nameKey(selected('ten')) === nameKey(attachment.name) &&
         (!attachment.type || typeKey(selected('loai')) === typeKey(attachment.type));
 });
 if (!confirmed) {
+    if (signingPopupVisible) return { state:'SIGNING_PENDING' };
     if (action === 'VerifyTokenMark') return { state:'MARK_PENDING', reason:'GridX has not retained the selected attachment ID' };
     throw new Error('Unable to confirm attachment selection');
 }
@@ -88,8 +101,8 @@ const controls = [...document.querySelectorAll('button,input[type=button],input[
 if (action !== 'View') {
     const plain = value => normalize(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g,'d');
     const cc = document.getElementById('ctl00_ContentPlaceHolder1_so_cc')?.value.trim();
-    if (!attachment.id || !/^\d+$/.test(expected) || !/^\d+$/.test(cc || '') ||
-        cc.replace(/^0+(?=\d)/,'') !== expected.replace(/^0+(?=\d)/,''))
+    if (!attachment.id || cc === undefined ||
+        cc.replace(/^0+(?=\d+$)/,'') !== expected.replace(/^0+(?=\d+$)/,''))
         throw new Error('Cannot verify the attachment ID and notary number for signing');
     const headers = [...grid.rows].filter(row => {
         const labels = [...row.cells].map(cell => plain(cell.textContent));
@@ -110,7 +123,7 @@ if (action !== 'View') {
         /^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4}(?:\s|$)/.test(value))) return { state:'SIGNED' };
     if (marker.some(value => !/^(0|false|no|-|chua ky)$/.test(value)) || tcCell.querySelector('img,svg,[role=img]'))
         return { state:'UNKNOWN' };
-    if (action === 'TokenState') return { state:'UNSIGNED' };
+    if (action === 'TokenState') return { state:signingPopupVisible ? 'SIGNING_PENDING' : 'UNSIGNED' };
 
     const button = controls.filter(el => el.getClientRects().length && !el.disabled &&
         [el.value, el.textContent, el.title, el.alt, el.getAttribute('aria-label')].some(label =>
@@ -209,14 +222,14 @@ function Get-CenmAuditViewButton {
 }
 
 function Save-CenmAuditViewedPdf {
-    param([string]$SessionId, [string]$ButtonId, [string]$Directory)
+    param([string]$SessionId, [string]$ButtonId, [string]$Directory, [int]$WaitSeconds = 35)
     if (Get-ChildItem -LiteralPath $Directory -Force) { throw 'Download directory is not empty.' }
     $window = Invoke-WebDriver GET "/session/$SessionId/window"
     $url = Invoke-WebDriver GET "/session/$SessionId/url"
     $before = @(Invoke-WebDriver GET "/session/$SessionId/window/handles")
     try {
         $null = Invoke-WebDriver POST "/session/$SessionId/element/$ButtonId/click" @{}
-        $limit = [datetime]::UtcNow.AddSeconds(20)
+        $limit = [datetime]::UtcNow.AddSeconds($WaitSeconds)
         do {
             Assert-CenmNotCancelled
             $downloads = @(Get-ChildItem -LiteralPath $Directory -File -Force)
@@ -226,7 +239,7 @@ function Save-CenmAuditViewedPdf {
             }
             Start-Sleep -Milliseconds 300
         } while ([datetime]::UtcNow -lt $limit)
-        throw 'Xem File did not produce one completed download within 20 seconds.'
+        throw "CENM chưa tải xong một tệp trong $WaitSeconds giây."
     } finally {
         $handles = @(Invoke-WebDriver GET "/session/$SessionId/window/handles")
         foreach ($handle in $handles) {
@@ -238,6 +251,26 @@ function Save-CenmAuditViewedPdf {
         $null = Invoke-WebDriver POST "/session/$SessionId/window" @{handle=$window}
         if ((Invoke-WebDriver GET "/session/$SessionId/url") -ne $url) {
             throw 'CENM_AUDIT_CONTEXT_LOST: Xem File navigated away from the dossier list.'
+        }
+    }
+}
+
+function Get-CenmAuditDownloadedAttachment {
+    param([string]$SessionId,[string]$RowId,$Attachment,[string]$Directory,$Position,[int]$Page,$Downloads)
+    foreach ($waitSeconds in 35,45) {
+        Assert-CenmNotCancelled
+        if ($Downloads.NeedsReset) {
+            Restore-CenmAuditDownloadPosition -SessionId $SessionId -DownloadDirectory $Directory -Position $Position -Page $Page -Downloads $Downloads
+            Select-CenmDossierRow -SessionId $SessionId -RowId $RowId -ForceReload
+            Click-CenmNotarizationTab -SessionId $SessionId -QuickIfActive
+        }
+        $button = Get-CenmAuditViewButton -SessionId $SessionId -RowId $RowId -Attachment $Attachment
+        try {
+            return Save-CenmAuditViewedPdf -SessionId $SessionId -ButtonId $button -Directory $Directory -WaitSeconds $waitSeconds
+        } catch {
+            $Downloads.NeedsReset = $true
+            if ($waitSeconds -eq 45 -or (Test-CenmCancelledRecord $_) -or (Test-CenmVerificationConnectionError $_)) { throw }
+            Write-CenmAuditProgress EVENT "Chưa tải được tệp $($Attachment.name). Đang mở lại đúng hồ sơ để thử tải thêm một lần."
         }
     }
 }
@@ -260,6 +293,51 @@ function Test-CenmAuditFileContent {
         elseif ($keys[0] -eq ($ExpectedNumber -replace '^0+(?=\d)', '')) { 'MATCH' }
         else { 'MISMATCH' }
     [pscustomobject]@{ Status = $status; Numbers = $numbers }
+}
+
+function Test-CenmAuditSigningOverlayError($Record) {
+    $text = ([string]$Record.Exception.Message) + ' ' + ([string]$Record.ErrorDetails.Message)
+    return $text -match 'element click intercepted' -and $text -match '\bpopup_kyso\b'
+}
+
+function Wait-CenmAuditSigningOverlay {
+    param([string]$SessionId,[int]$WaitSeconds=5)
+    $script = @'
+const popup = document.getElementById('popup_kyso');
+if (!popup || !popup.getClientRects().length) return false;
+const style = getComputedStyle(popup);
+return style.visibility !== 'hidden' && style.pointerEvents !== 'none';
+'@
+    $deadline = [datetime]::UtcNow.AddSeconds($WaitSeconds)
+    do {
+        Assert-CenmNotCancelled
+        $blocked = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{script=$script;args=@()}
+        if (-not $blocked) { return $true }
+        if ([datetime]::UtcNow -ge $deadline) { return $false }
+        Start-Sleep -Milliseconds 250
+    } while ($true)
+}
+
+function Test-CenmAuditSigningSuccessNotice([string]$Text) {
+    $pattern = '^(da )?ky( so)?( tep| file| van ban)? thanh cong[.!]?$'
+    $plain = $Text.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}','' -replace '[đĐ]','d'
+    if ($plain.Trim() -match $pattern) { return $true }
+    if ($Text -notmatch '[\u00c2\u00c3\u00e1]') { return $false }
+    try {
+        $legacy = [Text.Encoding]::GetEncoding(1252,[Text.EncoderFallback]::ExceptionFallback,[Text.DecoderFallback]::ExceptionFallback)
+        $decoded = [Text.UTF8Encoding]::new($false,$true).GetString($legacy.GetBytes($Text))
+        $plain = $decoded.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}','' -replace '[đĐ]','d'
+        return $plain.Trim() -match $pattern
+    } catch [ArgumentException] { return $false }
+}
+
+function Close-CenmAuditSigningSuccessNotice {
+    param([string]$SessionId,[string]$Text,[switch]$IgnoreAttempt)
+    if (-not (Test-CenmAuditSigningSuccessNotice $Text)) { return $false }
+    if (-not $IgnoreAttempt -and $script:CenmAuditSignAttempt) { $script:CenmAuditSignAttempt.SuccessObserved = $true }
+    try { $null = Invoke-WebDriver POST "/session/$SessionId/alert/accept" @{} }
+    catch { if ($_.ErrorDetails.Message -notmatch 'no such alert') { throw } }
+    return $true
 }
 
 function ConvertTo-CenmAuditCell([string]$Value) {
@@ -320,13 +398,66 @@ function Restore-CenmAuditDownloadPosition {
     $null = Set-CenmAuditPeriod -SessionId $SessionId -DateFrom $Position.DateFrom -DateTo $Position.DateTo -Page $Page
 }
 
+function Open-CenmAuditCheckCache([string]$Path) {
+    $cache = @{ Path = $Path; Records = @{}; Hits = 0 }
+    if (-not $Path -or -not [IO.File]::Exists($Path)) { return $cache }
+    try {
+        foreach ($line in [IO.File]::ReadLines($Path,[Text.Encoding]::UTF8)) {
+            if (-not $line.Trim()) { continue }
+            try { $entry = ConvertFrom-Json -InputObject $line -ErrorAction Stop }
+            catch { continue }
+            if ($entry.Key -notmatch '^[0-9A-F]{64}$') { continue }
+            if ($entry.Status -eq 'RESET') { $cache.Records.Remove($entry.Key); continue }
+            if ($entry.Status -in 'MATCH','MISMATCH' -and [string]$entry.Number -match '^\d{1,12}$') {
+                $cache.Records[$entry.Key] = $entry
+            }
+        }
+    } catch {
+        Write-CenmAuditProgress EVENT 'Chưa đọc được bộ nhớ kiểm tra. Ứng dụng sẽ đọc lại các tệp chưa có kết quả sử dụng được.'
+    }
+    return $cache
+}
+
+function Get-CenmAuditCheckKey {
+    param([string]$RowId,$Attachment,[string]$ExpectedNumber)
+    if (-not $Attachment.id -or $ExpectedNumber -notmatch '^\d+$') { return }
+    $identity = ConvertTo-Json -InputObject @($RowId,$Attachment.id,$Attachment.name,$Attachment.type,@($Attachment.revision),$ExpectedNumber) -Depth 4 -Compress
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try { [BitConverter]::ToString($hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity))).Replace('-','') }
+    finally { $hash.Dispose() }
+}
+
+function Save-CenmAuditCheckCache {
+    param($Cache,[string]$Key,$Check)
+    if (-not $Cache -or -not $Key) { return }
+    $number = [string](@($Check.Numbers) | Select-Object -First 1)
+    if ($Check.Status -in 'MATCH','MISMATCH' -and $number -match '^\d{1,12}$') {
+        $previous = $Cache.Records[$Key]
+        if ($previous -and $previous.Status -eq $Check.Status -and $previous.Number -eq $number) { return }
+        $entry = @{Key=$Key; Status=$Check.Status; Number=$number}
+        $Cache.Records[$Key] = $entry
+    } elseif ($Cache.Records.ContainsKey($Key)) {
+        $Cache.Records.Remove($Key)
+        $entry = @{Key=$Key; Status='RESET'}
+    } else { return }
+    if ($Cache.Path) {
+        try {
+            $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Cache.Path))
+            [IO.File]::AppendAllText($Cache.Path, [Environment]::NewLine + (ConvertTo-Json -InputObject $entry -Compress), [Text.UTF8Encoding]::new($false))
+        } catch {
+            $Cache.Path = ''
+            Write-CenmAuditProgress EVENT 'Không lưu được bộ nhớ kiểm tra cho các lượt sau.'
+        }
+    }
+}
+
 function Invoke-CenmAuditDossier {
-    param([string]$SessionId,$Row,$Result,[string]$DownloadDirectory,$Position,$Downloads,$Token)
+    param([string]$SessionId,$Row,$Result,[string]$DownloadDirectory,$Position,$Downloads,$Token,$Cache,$Totals,[switch]$ForceRead,[switch]$SignOnly)
     $dateLabel = if ($Result.DossierDate) { "Ngày hồ sơ $($Result.DossierDate)" }
         else { "Chưa rõ ngày hồ sơ (tháng $($Result.Period))" }
     $reference = "$dateLabel | Hồ sơ $($Row.number) | Trang $($Result.Page)"
     Write-CenmAuditProgress STATUS "Đang đọc $reference…"
-    if ($Token) { $Result.SignatureStatus = 'SKIPPED_UNVERIFIED' }
+    if ($Token) { $Result.SignatureStatus = 'SIGN_NOT_STARTED' }
     Restore-CenmAuditDownloadPosition -SessionId $SessionId -DownloadDirectory $DownloadDirectory -Position $Position -Page $Result.Page -Downloads $Downloads
     try {
         Select-CenmDossierRow -SessionId $SessionId -RowId $Row.id -ForceReload
@@ -347,36 +478,48 @@ function Invoke-CenmAuditDossier {
         $checks = foreach ($attachment in $attachments.files) {
             Assert-CenmNotCancelled
             $fileLabel = if ($attachment.name) { $attachment.name } else { "Tệp $($attachment.id)" }
-            Write-CenmAuditProgress STATUS "$reference | Đang mở $fileLabel"
-            if ($Downloads.NeedsReset) {
-                Restore-CenmAuditDownloadPosition -SessionId $SessionId -DownloadDirectory $DownloadDirectory -Position $Position -Page $Result.Page -Downloads $Downloads
-                Select-CenmDossierRow -SessionId $SessionId -RowId $Row.id -ForceReload
-                Click-CenmNotarizationTab -SessionId $SessionId -QuickIfActive
-            }
-
-            $check = [ordered]@{ Name = $attachment.name; Status = 'VIEW_UNAVAILABLE'; Numbers = @(); SignatureStatus = 'NOT_REQUESTED'; Error = '' }
-            $pdf = $null
-            try {
-                $button = Get-CenmAuditViewButton -SessionId $SessionId -RowId $Row.id -Attachment $attachment
+            $check = [ordered]@{ Name = $attachment.name; Status = 'VIEW_UNAVAILABLE'; Numbers = @(); SignatureStatus = 'NOT_REQUESTED'; Error = ''; Source = 'FRESH' }
+            $key = if ($Cache) { Get-CenmAuditCheckKey -RowId $Row.id -Attachment $attachment -ExpectedNumber $expectedNumber }
+            if (-not $SignOnly -and $attachment.id -and -not $Downloads.NeedsReset) {
                 try {
-                    $pdf = Save-CenmAuditViewedPdf -SessionId $SessionId -ButtonId $button -Directory $DownloadDirectory
+                    $signature = Get-CenmAuditAttachmentControl -SessionId $SessionId -RowId $Row.id -Attachment $attachment -Action TokenState -ExpectedNumber $expectedNumber
+                    if ($signature.state -eq 'SIGNED') { $check.SignatureStatus = 'ALREADY_SIGNED' }
                 } catch {
-                    $Downloads.NeedsReset = $true
-                    throw
+                    if ((Test-CenmCancelledRecord $_) -or (Test-CenmVerificationConnectionError $_)) { throw }
                 }
-                $check.Status = 'OCR_ERROR'
-                Write-CenmAuditProgress STATUS "$reference | Đang đọc số công chứng trong $fileLabel"
-                $content = Test-CenmAuditFileContent -Path $pdf -ExpectedNumber $expectedNumber
-                $check.Status = $content.Status
-                $check.Numbers = @($content.Numbers)
-            } catch {
-                if ((Test-CenmCancelledRecord $_) -or (Test-CenmVerificationConnectionError $_)) { throw }
-                $check.Error = Get-CenmErrorText $_
-            } finally {
-                if ($pdf) {
-                    try { Remove-Item -LiteralPath $pdf -Force -ErrorAction Stop }
-                    catch { $Downloads.NeedsReset = $true }
+            }
+            $stored = if ($key -and -not $ForceRead) { $Cache.Records[$key] }
+            if ($SignOnly) {
+                $check.Status = 'REVIEW_DEFERRED'
+                $check.Source = 'SIGN_ONLY'
+            } elseif ($stored) {
+                $Cache.Hits++
+                $check.Status = $stored.Status
+                $check.Numbers = @($stored.Number)
+                $check.Source = 'CACHE'
+            } elseif ($Token -and -not $ForceRead -and $check.SignatureStatus -eq 'ALREADY_SIGNED') {
+                $check.Status = 'SKIPPED_SIGNED'
+                $check.Source = 'SIGNATURE'
+            } else {
+                Write-CenmAuditProgress STATUS "$reference | Đang mở $fileLabel"
+                $pdf = $null
+                try {
+                    $pdf = Get-CenmAuditDownloadedAttachment -SessionId $SessionId -RowId $Row.id -Attachment $attachment -Directory $DownloadDirectory -Position $Position -Page $Result.Page -Downloads $Downloads
+                    $check.Status = 'OCR_ERROR'
+                    Write-CenmAuditProgress STATUS "$reference | Đang đọc số công chứng trong $fileLabel"
+                    $content = Test-CenmAuditFileContent -Path $pdf -ExpectedNumber $expectedNumber
+                    $check.Status = $content.Status
+                    $check.Numbers = @($content.Numbers)
+                } catch {
+                    if ((Test-CenmCancelledRecord $_) -or (Test-CenmVerificationConnectionError $_)) { throw }
+                    $check.Error = Get-CenmErrorText $_
+                } finally {
+                    if ($pdf) {
+                        try { Remove-Item -LiteralPath $pdf -Force -ErrorAction Stop }
+                        catch { $Downloads.NeedsReset = $true }
+                    }
                 }
+                Save-CenmAuditCheckCache -Cache $Cache -Key $key -Check $check
             }
             $message = switch ($check.Status) {
                 'MATCH' { 'KHỚP' }
@@ -386,33 +529,39 @@ function Invoke-CenmAuditDossier {
                 'EXPECTED_NUMBER_UNAVAILABLE' { 'CENM chưa có số công chứng để đối chiếu' }
                 'NOT_PDF' { 'Tệp không phải PDF' }
                 'OCR_ERROR' { 'Lỗi đọc PDF' }
+                'SKIPPED_SIGNED' { 'Bỏ qua đọc PDF vì đã có chữ ký TC' }
+                'REVIEW_DEFERRED' { 'PDF để đối chiếu sau' }
                 default { 'Chưa mở được tệp' }
             }
-            $readNumber = if ($check.Numbers.Count) { $check.Numbers -join ', ' } else { 'chưa đọc được' }
+            $readNumber = if ($check.Numbers.Count) { $check.Numbers -join ', ' }
+                elseif ($check.Status -eq 'SKIPPED_SIGNED') { 'đã bỏ qua' } else { 'chưa đọc được' }
             $cenmNumber = if ($expectedNumber) { $expectedNumber } else { 'chưa có số' }
             $detail = if ($check.Error) { ' | ' + (($check.Error -split '[\r\n]')[0]) } else { '' }
-            $signatureDetail = ''
-            if ($Token) {
-                $check.SignatureStatus = 'SKIPPED_UNVERIFIED'
-                if ($check.Status -eq 'MATCH') {
-                    Write-CenmAuditProgress STATUS "$reference | Đang ký Token (TC) $fileLabel."
-                    $check.SignatureStatus = Invoke-CenmAuditTokenSign -SessionId $SessionId -RowId $Row.id -Attachment $attachment -ExpectedNumber $expectedNumber -State $Token
+            $sourceDetail = if ($check.Source -eq 'CACHE') { ' | Dùng kết quả đối chiếu đã lưu' } else { '' }
+            $signatureDetail = if ($check.SignatureStatus -eq 'ALREADY_SIGNED') { ' | Đã có chữ ký TC' } else { '' }
+            if ($Token -and $check.SignatureStatus -ne 'ALREADY_SIGNED') {
+                if ($Downloads.NeedsReset) {
+                    Restore-CenmAuditDownloadPosition -SessionId $SessionId -DownloadDirectory $DownloadDirectory -Position $Position -Page $Result.Page -Downloads $Downloads
+                    Select-CenmDossierRow -SessionId $SessionId -RowId $Row.id -ForceReload
+                    Click-CenmNotarizationTab -SessionId $SessionId -QuickIfActive
                 }
+                Write-CenmAuditProgress STATUS "$reference | Đang ký Token (TC) $fileLabel."
+                $check.SignatureStatus = Invoke-CenmAuditTokenSign -SessionId $SessionId -RowId $Row.id -Attachment $attachment -ExpectedNumber $expectedNumber -State $Token
                 $signatureMessage = switch ($check.SignatureStatus) {
                     'SIGNED' { 'Đã ký Token (TC), CENM xác nhận' }
                     'ALREADY_SIGNED' { 'Đã có chữ ký TC' }
-                    'SKIPPED_UNVERIFIED' { 'Chưa ký vì PDF chưa đối chiếu khớp' }
-                    'SIGN_UNCONFIRMED' { 'Chưa xác nhận chữ ký; tạm dừng ký các tệp tiếp theo' }
-                    'SIGNING_PAUSED' { 'Tạm dừng ký sau lần ký chưa xác nhận' }
+                    'SIGN_UNCONFIRMED' { 'Chưa xác nhận chữ ký cho tệp này; tiếp tục ký các tệp sau' }
                     default { "Chưa ký ($($check.SignatureStatus))" }
                 }
                 $signatureDetail = " | $signatureMessage"
             }
-            Write-CenmAuditProgress EVENT "$reference | Tệp $fileLabel | $message | Số CENM: $cenmNumber | Số PDF: $readNumber$signatureDetail$detail"
+            $pdfDetail = if (-not $SignOnly) { " | Số PDF: $readNumber" }
+            Write-CenmAuditProgress EVENT "$reference | Tệp $fileLabel | $message | Số CENM: $cenmNumber$pdfDetail$sourceDetail$signatureDetail$detail"
             [pscustomobject]$check
             if (Test-CenmCancelRequested) { break }
         }
         $statuses = @($checks.Status | Select-Object -Unique)
+        if ($statuses.Count -gt 1) { $statuses = @($statuses | Where-Object { $_ -ne 'SKIPPED_SIGNED' }) }
         $Result.ContentStatus = if ('MISMATCH' -in $statuses) { 'MISMATCH' }
             elseif ($statuses.Count -eq 1) { $statuses[0] }
             else { 'REVIEW_REQUIRED' }
@@ -421,6 +570,9 @@ function Invoke-CenmAuditDossier {
         $Result.SignatureStatus = if ('SIGN_UNCONFIRMED' -in $signatures) { 'SIGN_UNCONFIRMED' }
             elseif ($signatures.Count -eq 1) { $signatures[0] }
             else { 'SEE_ATTACHMENT_CHECKS' }
+        if ($Totals) {
+            $Totals.AlreadySigned += @($checks | Where-Object SignatureStatus -EQ 'ALREADY_SIGNED').Count
+        }
     } catch {
         if ((Test-CenmCancelledRecord $_) -or (Test-CenmVerificationConnectionError $_)) { throw }
         $Result.Error = ConvertTo-CenmAuditCell (Get-CenmErrorText $_)
@@ -430,8 +582,11 @@ function Invoke-CenmAuditDossier {
 
 function Invoke-CenmAudit {
     param([string]$SessionId, [int]$FromYear, [int]$ToYear, [string]$ReportPath, [string]$DownloadDirectory,
-        [switch]$SignWithToken,[Security.SecureString]$TokenPin)
-    Initialize-CenmAuditOcr
+        [switch]$SignWithToken,[Security.SecureString]$TokenPin,[object[]]$RetryDossiers,[string]$CheckCachePath,[switch]$SignOnly)
+    $cache = if (-not $SignOnly) {
+        Initialize-CenmAuditOcr
+        Open-CenmAuditCheckCache $CheckCachePath
+    }
     $stream = [IO.File]::Open($ReportPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
     try {
         $writer = [IO.StreamWriter]::new($stream, [Text.UTF8Encoding]::new($true))
@@ -439,22 +594,38 @@ function Invoke-CenmAudit {
         $writer.WriteLine('"Year","Period","Page","DossierId","DossierNumber","NotaryNumber","UploadStatus","ContentStatus","SignatureStatus","AttachmentNames","AttachmentChecks","Error","DossierDate"')
         Write-CenmAuditProgress EVENT "Phạm vi $FromYear–$ToYear | Báo cáo: $ReportPath"
         $seen = [Collections.Generic.HashSet[string]]::new()
-        $downloads = @{ NeedsReset = $false }
-        $token = if ($SignWithToken) {
-            Write-CenmAuditProgress EVENT 'Chế độ ký Token (TC) đang bật. Chỉ ký sau khi số trên PDF khớp số trên CENM.'
-            [hashtable]::Synchronized(@{ Pin=$TokenPin; PinAttempted=$false; PinSubmitted=$false; Armed=$false; Paused=$false; Results=@{} })
+        $retryByPeriod = @{}
+        foreach ($target in $RetryDossiers) {
+            if (-not $retryByPeriod.ContainsKey($target.Period)) { $retryByPeriod[$target.Period] = @{} }
+            $retryByPeriod[$target.Period][[string]$target.DossierId] = $target
         }
-        $totals = @{ MATCH = 0; MISMATCH = 0; NO_FILE = 0; REVIEW = 0; PeriodErrors = 0 }
+        if ($RetryDossiers) {
+            $action = if ($SignOnly) { 'Chỉ ký Token và ghi trạng thái từng tệp.' }
+                else { 'PDF sẽ được đọc lại, kể cả tệp đã có chữ ký TC.' }
+            Write-CenmAuditProgress EVENT "Chạy lại $($RetryDossiers.Count) hồ sơ đã chọn từ lịch sử. $action"
+        }
+        $downloads = @{ NeedsReset = $false }
+        $token = if ($SignWithToken -or $SignOnly) {
+            if ($SignOnly) { Write-CenmAuditProgress EVENT 'Chế độ Chỉ ký Token (TC) đang bật. PDF để đối chiếu sau.' }
+            else { Write-CenmAuditProgress EVENT 'Chế độ ký Token (TC) đang bật. Các tệp được ký với mọi kết quả đối chiếu PDF.' }
+            if ($TokenPin) { Write-CenmAuditProgress EVENT 'Đã bật tự nhập PIN Viettel cho lượt ký này.' }
+            [hashtable]::Synchronized(@{ Pin=$TokenPin; PinAttempted=$false; PinSubmitted=$false; Armed=$false; Results=@{} })
+        }
+        $totals = @{ MATCH = 0; MISMATCH = 0; NO_FILE = 0; SKIPPED_SIGNED = 0; REVIEW_DEFERRED = 0; REVIEW = 0; PeriodErrors = 0; RetryPending = 0; AlreadySigned = 0 }
         for ($year = $FromYear; $year -le $ToYear; $year++) {
+            if ($RetryDossiers -and -not @($retryByPeriod.Keys -like "*/$year").Count) { continue }
             Write-CenmAuditProgress EVENT "Bắt đầu năm $year ($($year-$FromYear+1)/$($ToYear-$FromYear+1))."
             for ($month = 1; $month -le 12; $month++) {
                 Assert-CenmNotCancelled
                 $period = '{0:D2}/{1:D4}' -f $month,$year
+                $targets = $retryByPeriod[$period]
+                if ($RetryDossiers -and -not $targets) { continue }
                 $position = @{ DateFrom = "01/$period"; DateTo = ('{0:D2}/{1}' -f [datetime]::DaysInMonth($year,$month),$period) }
                 $monthProgress = @{ Count = 0 }
+                $periodError = ''
                 Write-CenmAuditProgress EVENT "Đang tải danh sách tháng $period…"
                 try {
-                    $null = Invoke-CenmReadWithRecovery -SessionId $SessionId -Number $period -Operation {
+                    $null = Invoke-CenmReadWithRecovery -SessionId $SessionId -Number $period -GetProgress { $monthProgress.Count } -Operation {
                         if ($downloads.NeedsReset) {
                             Reset-CenmAuditDownloadSession -SessionId $SessionId -Directory $DownloadDirectory
                             $downloads.NeedsReset = $false
@@ -462,7 +633,7 @@ function Invoke-CenmAudit {
                         $state = Set-CenmAuditPeriod -SessionId $SessionId -DateFrom $position.DateFrom -DateTo $position.DateTo
                         $pageCount = [int]$state.total
                         if ($pageCount -lt 1 -and @($state.rows).Count -eq 0) { return }
-                        for ($page = 1; $page -le $pageCount; $page++) {
+                        for ($page = 1; $page -le $pageCount -and (-not $targets -or $monthProgress.Count -lt $targets.Count); $page++) {
                             Assert-CenmNotCancelled
                             if ($page -gt 1) {
                                 if ($downloads.NeedsReset) {
@@ -475,12 +646,13 @@ function Invoke-CenmAudit {
                             foreach ($row in $state.rows) {
                                 Assert-CenmNotCancelled
                                 if ($seen.Contains([string]$row.id)) { continue }
+                                if ($targets -and -not $targets.ContainsKey([string]$row.id)) { continue }
                                 $result = Get-CenmAuditResult -Year $year -Period $period -Page $page -Row $row
-                                Invoke-CenmAuditDossier -SessionId $SessionId -Row $row -Result $result -DownloadDirectory $DownloadDirectory -Position $position -Downloads $downloads -Token $token
+                                Invoke-CenmAuditDossier -SessionId $SessionId -Row $row -Result $result -DownloadDirectory $DownloadDirectory -Position $position -Downloads $downloads -Token $token -Cache $cache -Totals $totals -ForceRead:([bool]$RetryDossiers) -SignOnly:$SignOnly
                                 Write-CenmAuditRecord $writer $result
                                 $null = $seen.Add([string]$row.id)
                                 $monthProgress.Count++
-                                $key = if ($result.ContentStatus -in 'MATCH','MISMATCH','NO_FILE') { $result.ContentStatus } else { 'REVIEW' }
+                                $key = if ($result.ContentStatus -in 'MATCH','MISMATCH','NO_FILE','SKIPPED_SIGNED','REVIEW_DEFERRED') { $result.ContentStatus } else { 'REVIEW' }
                                 $totals[$key]++
                             }
                         }
@@ -491,18 +663,40 @@ function Invoke-CenmAudit {
                     $totals.PeriodErrors++
                     $result = Get-CenmAuditResult -Year $year -Period $period
                     $result.UploadStatus = 'PERIOD_ERROR'
-                    $result.Error = ConvertTo-CenmAuditCell (Get-CenmErrorText $_)
+                    $periodError = Get-CenmErrorText $_
+                    $result.Error = ConvertTo-CenmAuditCell $periodError
                     Write-CenmAuditRecord $writer $result
                     Write-CenmAuditProgress EVENT "Tháng $period chưa kiểm tra hết | $($result.Error)"
+                }
+                foreach ($target in $targets.Values) {
+                    if ($seen.Contains([string]$target.DossierId)) { continue }
+                    $result = Get-CenmAuditResult -Year $year -Period $period -Row @{
+                        id = $target.DossierId; number = $target.DossierNumber; date = $target.DossierDate
+                    }
+                    $result.UploadStatus = 'RETRY_PENDING'
+                    $reason = if ($periodError) { $periodError } else { "Chưa tìm thấy hồ sơ trong danh sách tháng $period." }
+                    $result.Error = ConvertTo-CenmAuditCell $reason
+                    Write-CenmAuditRecord $writer $result
+                    $totals.RetryPending++
+                    Write-CenmAuditProgress EVENT "Hồ sơ $($target.DossierNumber) | $reason"
                 }
             }
             Write-CenmAuditProgress EVENT "Đã xử lý các tháng của năm $year | Tổng đã ghi $($seen.Count) hồ sơ."
         }
-        Write-CenmAuditProgress EVENT "Tổng $($seen.Count) hồ sơ | Khớp: $($totals.MATCH) | Sai: $($totals.MISMATCH) | Chưa có tệp: $($totals.NO_FILE) | Cần xem lại: $($totals.REVIEW) | Tháng chưa hoàn tất: $($totals.PeriodErrors)"
+        if ($SignOnly) {
+            Write-CenmAuditProgress EVENT "Tổng $($seen.Count) hồ sơ | PDF để đối chiếu sau: $($totals.REVIEW_DEFERRED) | Chưa có tệp: $($totals.NO_FILE) | Cần xử lý lại: $($totals.REVIEW) | Tháng chưa hoàn tất: $($totals.PeriodErrors)"
+        } else {
+            Write-CenmAuditProgress EVENT "Tổng $($seen.Count) hồ sơ | Khớp: $($totals.MATCH) | Sai: $($totals.MISMATCH) | Chưa có tệp: $($totals.NO_FILE) | Bỏ qua PDF đã ký: $($totals.SKIPPED_SIGNED) | Cần xem lại: $($totals.REVIEW) | Tháng chưa hoàn tất: $($totals.PeriodErrors)"
+        }
+        if ($cache.Hits) { Write-CenmAuditProgress EVENT "Đã dùng kết quả đối chiếu lưu sẵn cho $($cache.Hits) tệp." }
         if ($token) {
             $signed = @($token.Results.Values | Where-Object { $_ -eq 'SIGNED' }).Count
-            Write-CenmAuditProgress EVENT "Token (TC): $signed tệp đã ký và được CENM xác nhận. Chi tiết trong cột SignatureStatus và AttachmentChecks."
+            $unconfirmed = @($token.Results.Values | Where-Object { $_ -eq 'SIGN_UNCONFIRMED' }).Count
+            Write-CenmAuditProgress EVENT "Token (TC): $signed tệp ký mới, $($totals.AlreadySigned) tệp đã có chữ ký TC, $unconfirmed tệp chưa xác nhận chữ ký. Chi tiết trong cột SignatureStatus và AttachmentChecks."
+        } elseif ($totals.AlreadySigned) {
+            Write-CenmAuditProgress EVENT "CENM xác nhận $($totals.AlreadySigned) tệp đã có chữ ký TC."
         }
+        if ($totals.RetryPending) { Write-CenmAuditProgress EVENT "$($totals.RetryPending) hồ sơ đã chọn vẫn chờ chạy lại. Xem các dòng RETRY_PENDING trong CSV." }
         if ($totals.PeriodErrors) { throw "Còn $($totals.PeriodErrors) tháng chưa kiểm tra hết. Xem các dòng PERIOD_ERROR trong CSV." }
     } finally {
         if ($writer) { $writer.Dispose() }
