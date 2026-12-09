@@ -17,19 +17,29 @@
 }
 
 function Get-CenmViettelPinDialog {
-    param([int[]]$Exclude=@())
+    param([int[]]$Exclude=@(),[IntPtr]$FocusedWindow=([IntPtr]::Zero),[switch]$AllowFocusedPin)
     Initialize-CenmViettelNativePin
     $sessionId = (Get-Process -Id $PID).SessionId
-    $nativeDialogs = @([CenmNativePinEdit]::FindDialogs() | Where-Object {
+    $profile = ''
+    if ($env:CENM_DATA_DIR) {
+        try {
+            $profilePath = Join-Path $env:CENM_DATA_DIR 'viettel-pin-dialog.txt'
+            if ([IO.File]::Exists($profilePath)) { $profile = [IO.File]::ReadAllText($profilePath).Trim() }
+            if ($profile -notmatch '^[A-F0-9]{64}:[A-F0-9]{64}$') { $profile = '' }
+        } catch { }
+    }
+    $nativeDialogs = @([CenmNativePinEdit]::FindDialogs($profile,$FocusedWindow,[bool]$AllowFocusedPin) | Where-Object {
         $_.Handle.ToInt32() -notin $Exclude
     })
     $verifiedNative = @(foreach ($dialog in $nativeDialogs) {
         $process = Get-Process -Id $dialog.ProcessId -ErrorAction SilentlyContinue
-        if ($process -and $process.SessionId -eq $sessionId -and (Test-CenmViettelPinProcess $process)) {
+        if ($process -and $process.SessionId -eq $sessionId -and
+            ((Test-CenmViettelPinProcess $process) -or (Test-CenmApprovedYtsPinProcess $process $dialog))) {
             [pscustomobject]@{ Handle=$dialog.Handle.ToInt32(); Native=$dialog; ProcessId=$process.Id }
         }
     })
     if ($verifiedNative.Count) { return $verifiedNative }
+    if ($FocusedWindow -ne [IntPtr]::Zero) { return }
 
     Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
     $names = @('viettel-ca_v6_mgr','viettel-ca_v6_certd','viettel-ca_token_agent','signplugin_viettel-ca_v5')
@@ -65,6 +75,15 @@ function Get-CenmViettelPinDialog {
     }
 }
 
+function Test-CenmApprovedYtsPinProcess($Process,$Dialog) {
+    if (-not $Dialog.StandardViettelPrompt -or $env:CENM_YTS_PIN_HASH -notmatch '^[A-F0-9]{64}$' -or
+        -not ${env:ProgramFiles(x86)} -or -not $Process.Path) { return $false }
+    $path = Join-Path ${env:ProgramFiles(x86)} 'YTS.Plugin\YTS.Plugin.exe'
+    if ($Process.Path -ne $path) { return $false }
+    try { return (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash -eq $env:CENM_YTS_PIN_HASH }
+    catch { return $false }
+}
+
 function Test-CenmViettelPinProcess($Process) {
     if (-not $Process.Path) { return $false }
     $signature = Get-AuthenticodeSignature -LiteralPath $Process.Path -ErrorAction SilentlyContinue
@@ -80,6 +99,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Security.Cryptography;
 using System.Text;
 
 public static class CenmNativePinEdit {
@@ -88,6 +108,8 @@ public static class CenmNativePinEdit {
         public IntPtr Edit { get; set; }
         public IntPtr Login { get; set; }
         public int ProcessId { get; set; }
+        public string Profile { get; set; }
+        public bool StandardViettelPrompt { get; set; }
     }
     private delegate bool EnumWindow(IntPtr window, IntPtr state);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindow callback, IntPtr state);
@@ -95,6 +117,17 @@ public static class CenmNativePinEdit {
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo {
+        public int Size, Flags;
+        public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public int Left, Top, Right, Bottom;
+    }
+    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
     [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr window);
     [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -121,15 +154,25 @@ public static class CenmNativePinEdit {
         return name.ToString();
     }
 
+    private static string NormalizeLabel(string text) {
+        var label = new StringBuilder();
+        foreach (char c in text.ToLowerInvariant().Normalize(NormalizationForm.FormD))
+            if (c != '&' && CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+                label.Append(c == '\u0111' ? 'd' : c);
+        return label.ToString().Trim();
+    }
+
     private static string Label(IntPtr window) {
         var text = new StringBuilder(256);
         IntPtr result;
         if (ReadMessageText(window, 0x000D, (IntPtr)text.Capacity, text, 2, 300, out result) == IntPtr.Zero) return "";
-        var label = new StringBuilder();
-        foreach (char c in text.ToString().ToLowerInvariant().Normalize(NormalizationForm.FormD))
-            if (c != '&' && CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
-                label.Append(c == '\u0111' ? 'd' : c);
-        return label.ToString().Trim();
+        return NormalizeLabel(text.ToString());
+    }
+
+    private static string WindowTitle(IntPtr window) {
+        var text = new StringBuilder(256);
+        GetWindowText(window, text, text.Capacity);
+        return NormalizeLabel(text.ToString());
     }
 
     private static bool IsPinPromptTitle(string label) {
@@ -138,17 +181,52 @@ public static class CenmNativePinEdit {
             label == "enter pin" || label == "verify pin";
     }
 
+    private static bool IsPinWarning(string text) {
+        return text.Contains("pin khong dung") || text.Contains("pin khong chinh xac") ||
+            text.Contains("pin khong hop le") || text.Contains("sai ma pin") ||
+            text.Contains("ma pin sai") || text.Contains("pin bi khoa") ||
+            text.Contains("pin da bi khoa") || text.Contains("incorrect pin") ||
+            text.Contains("wrong pin") || text.Contains("pin locked") || text.Contains("pin is locked") ||
+            text.Contains("pin moi") || text.Contains("new pin") || text.Contains("reset pin") || text.Contains("doi ma pin");
+    }
+
+    private static string ProfileHash(string shape) {
+        using (var hash = SHA256.Create())
+            return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(shape))).Replace("-", "");
+    }
+
     public static Dialog[] FindDialogs() {
+        return FindDialogs("", IntPtr.Zero);
+    }
+
+    public static Dialog[] FindDialogs(string learnedProfile, IntPtr focusedWindow, bool allowFocusedPin = false) {
         var dialogs = new List<Dialog>();
         EnumWindows(delegate(IntPtr window, IntPtr state) {
             if (!IsWindowVisible(window)) return true;
+            bool requested = focusedWindow != IntPtr.Zero && window == focusedWindow && window == GetForegroundWindow();
+            bool foregroundCandidate = allowFocusedPin && window == GetForegroundWindow();
+            if (focusedWindow != IntPtr.Zero && !requested) return true;
             string windowClass = ClassName(window);
-            if (windowClass != "#32770" && !windowClass.StartsWith("WindowsForms10.Window.", StringComparison.Ordinal)) return true;
-            if (!IsPinPromptTitle(Label(window).TrimEnd(':').Trim())) return true;
+            if (!requested && !foregroundCandidate && learnedProfile.Length == 0 &&
+                windowClass != "#32770" && !windowClass.StartsWith("WindowsForms10.Window.", StringComparison.Ordinal)) return true;
+            string title = WindowTitle(window).TrimEnd(':').Trim();
+            if (IsPinWarning(title)) return true;
+            string titleKey = (requested || foregroundCandidate || learnedProfile.Length > 0) ? ProfileHash(windowClass + "\n" + title) : "";
+            bool learnedTitle = titleKey.Length > 0 && learnedProfile.StartsWith(titleKey + ":", StringComparison.Ordinal);
+            if (!requested && !foregroundCandidate && !learnedTitle &&
+                windowClass != "#32770" && !windowClass.StartsWith("WindowsForms10.Window.", StringComparison.Ordinal)) return true;
             int process;
-            if (GetWindowThreadProcessId(window, out process) == 0) return true;
+            uint thread = GetWindowThreadProcessId(window, out process);
+            if (thread == 0) return true;
+            bool exactTitle = IsPinPromptTitle(title);
+            IntPtr owner = GetWindow(window, 4); // GW_OWNER
+            if (!requested && !learnedTitle && !exactTitle && !title.Contains("viettel") && window != GetForegroundWindow() &&
+                (!Owns(owner, process) || IsWindowEnabled(owner))) return true;
             var fields = new List<IntPtr>();
             var buttons = new List<IntPtr>();
+            bool pinLabel = false;
+            bool viettelInstruction = false;
+            bool pinWarning = false;
             EnumChildWindows(window, delegate(IntPtr child, IntPtr ignored) {
                 if (!Owns(child, process) || !IsWindowVisible(child)) return true;
                 string kind = ClassName(child);
@@ -156,10 +234,25 @@ public static class CenmNativePinEdit {
                     IsWindowEnabled(child) && IsPasswordEdit(child))
                     fields.Add(child);
                 if (IsLoginButton(child)) buttons.Add(child);
+                if (kind == "Static" || kind.StartsWith("WindowsForms10.STATIC.", StringComparison.Ordinal)) {
+                    string caption = Label(child).TrimEnd(':').Trim();
+                    pinLabel |= caption == "ma pin" || caption == "pin" || IsPinPromptTitle(caption) ||
+                        caption.Contains("kiem tra ma pin cua ban") || caption.Contains("nhap ma pin cua ban");
+                    viettelInstruction |= caption == "bay gio can kiem tra ma pin cua ban";
+                    pinWarning |= IsPinWarning(caption);
+                }
                 return true;
             }, IntPtr.Zero);
-            if (fields.Count == 1 && buttons.Count == 1)
-                dialogs.Add(new Dialog { Handle = window, Edit = fields[0], Login = buttons[0], ProcessId = process });
+            if (fields.Count == 1 && buttons.Count == 1 && !pinWarning) {
+                var gui = new GuiThreadInfo { Size = Marshal.SizeOf(typeof(GuiThreadInfo)) };
+                bool focusedPin = foregroundCandidate && GetGUIThreadInfo(thread, ref gui) && gui.Focus == fields[0];
+                string profile = titleKey.Length == 0 ? "" : titleKey + ":" +
+                    ProfileHash(String.Join("\n", ClassName(fields[0]), ClassName(buttons[0]), Label(buttons[0])));
+                if (requested || focusedPin || exactTitle || pinLabel || (learnedTitle && String.Equals(learnedProfile, profile, StringComparison.Ordinal)))
+                    dialogs.Add(new Dialog { Handle = window, Edit = fields[0], Login = buttons[0], ProcessId = process, Profile = profile,
+                        StandardViettelPrompt = windowClass == "#32770" && title == "kiem tra ma pin" &&
+                            viettelInstruction && Label(buttons[0]) == "dang nhap" });
+            }
             return true;
         }, IntPtr.Zero);
         return dialogs.ToArray();
@@ -241,7 +334,13 @@ function Wait-CenmViettelPinDialog {
         if (-not $State.Armed) { $null = $Signal.Wait(100); continue }
         $manual = Test-CenmAuditPinRequest -Path $env:CENM_PIN_REQUEST_FILE -ArmedAt $State.ArmedAt
         if ($ManualOnly -and -not $manual) { $null = $Signal.Wait(200); continue }
-        $dialogs = if ($manual) { @(Get-CenmViettelPinDialog) } else { @(Get-CenmViettelPinDialog -Exclude $Existing) }
+        $focused = 0L
+        if ($manual) {
+            try { $null = [long]::TryParse([IO.File]::ReadAllText($env:CENM_PIN_REQUEST_FILE).Trim(),[ref]$focused) } catch {}
+        }
+        $dialogs = if ($manual -and $focused -gt 0) { @(Get-CenmViettelPinDialog -FocusedWindow ([IntPtr]$focused)) }
+            elseif ($manual) { @(Get-CenmViettelPinDialog) }
+            else { @(Get-CenmViettelPinDialog -Exclude $Existing -AllowFocusedPin:([bool]$State.SigningPopupVisible)) }
         $dialogs = @($dialogs | Where-Object { $_ })
         if ($dialogs.Count -eq 1) {
             $edit = $null
@@ -279,6 +378,7 @@ function Wait-CenmViettelPinDialog {
                         if ([CenmNativePinEdit]::CanLogin($dialog.Native,$dialog.ProcessId)) {
                             $State.PinSubmitted = [CenmNativePinEdit]::ClickLogin($dialog.Native,$dialog.ProcessId)
                             if ($State.PinSubmitted) { $State.PinStage = 'LOGIN_SENT' }
+                            if ($State.PinSubmitted -and ($focused -gt 0 -or $State.SigningPopupVisible)) { $State.PinDialogProfile = $dialog.Native.Profile }
                             return
                         }
                     } elseif ($dialog.Button.Current.IsEnabled -and
@@ -302,10 +402,14 @@ function Invoke-CenmAuditTokenSign {
     $key = ConvertTo-Json -InputObject @($RowId,$Attachment.id,$Attachment.name) -Compress
     if ($State.Results.ContainsKey($key)) { return $State.Results[$key] }
     if (-not $Attachment.id) { return 'ATTACHMENT_ID_UNAVAILABLE' }
-    $attempt = @{ SuccessObserved = $false }
-    $outcome = Invoke-CenmAuditTokenSignAttempt @PSBoundParameters -Key $key -Attempt $attempt
+    $attempt = $State.Pending[$key]
+    $outcome = 'SIGN_UNCONFIRMED'
+    if (-not $attempt) {
+        $attempt = @{ SuccessObserved = $false; PinAttempted = $false; Submissions = 0 }
+        $outcome = Invoke-CenmAuditTokenSignAttempt @PSBoundParameters -Key $key -Attempt $attempt
+    }
     if ($outcome -eq 'SIGN_UNCONFIRMED' -and -not (Test-CenmCancelRequested)) {
-        $disableAutoPin = $State.PinAttempted
+        $disableAutoPin = $attempt.PinAttempted
         try {
             Select-CenmDossierRow -SessionId $SessionId -RowId $RowId -ForceReload
             Click-CenmNotarizationTab -SessionId $SessionId -QuickIfActive
@@ -313,7 +417,7 @@ function Invoke-CenmAuditTokenSign {
             if ($saved.state -eq 'SIGNED') {
                 $outcome = 'SIGNED'
             } elseif ($saved.state -eq 'UNSIGNED' -and -not $attempt.SuccessObserved -and
-                -not @(Get-CenmViettelPinDialog).Count) {
+                $attempt.Submissions -lt 2 -and -not @(Get-CenmViettelPinDialog).Count) {
                 Write-CenmAuditProgress EVENT "CENM chưa ghi dấu TC ký cho tệp $($Attachment.name). Đang thử ký lại một lần."
                 if ($disableAutoPin) {
                     Write-CenmAuditProgress ATTENTION 'Nếu cửa sổ Viettel hỏi PIN trong lần thử lại, hãy nhập PIN trực tiếp.'
@@ -322,13 +426,38 @@ function Invoke-CenmAuditTokenSign {
                 if ($retry -in 'SIGNED','ALREADY_SIGNED') { $outcome = 'SIGNED' }
             }
         } catch {
-            if (-not (Test-CenmCancelledRecord $_)) {
-                Write-CenmAuditProgress EVENT ("Chưa thể thử lại Token: " + (((Get-CenmErrorText $_) -split '[\r\n]')[0]))
-            }
+            if ((Test-CenmCancelledRecord $_) -or (Test-CenmVerificationConnectionError $_)) { throw }
+            Write-CenmAuditProgress EVENT ("Chưa thể thử lại Token: " + (((Get-CenmErrorText $_) -split '[\r\n]')[0]))
         }
     }
-    if ($State.Results.ContainsKey($key)) { $State.Results[$key] = $outcome }
+    if ($State.Pending.ContainsKey($key)) {
+        $State.Results[$key] = $outcome
+        $State.Pending.Remove($key)
+    }
+    if ($outcome -eq 'SIGNED' -and $State.PinDialogProfile -and $env:CENM_DATA_DIR) {
+        try {
+            [IO.File]::WriteAllText((Join-Path $env:CENM_DATA_DIR 'viettel-pin-dialog.txt'), $State.PinDialogProfile)
+            Write-CenmAuditProgress EVENT 'Đã ghi nhớ mẫu hộp PIN Viettel cho các lần ký sau.'
+        } catch { Write-CenmAuditProgress EVENT 'Chưa lưu được mẫu hộp PIN Viettel.' }
+    }
     return $outcome
+}
+
+function Update-CenmAuditSignedDossierView {
+    param([string]$SessionId,[string]$RowId)
+    $refresh = @'
+if (String(window.b_so_id) !== arguments[0] || typeof pcchs_hs_P_CHUYEN_HANG !== 'function') return false;
+if (window.b_choAct) clearTimeout(window.b_choAct);
+pcchs_hs_P_CHUYEN_HANG(0);
+return true;
+'@
+    if (Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{script=$refresh;args=@($RowId)}) {
+        Start-Sleep -Milliseconds 300
+        Wait-CenmPageIdle -SessionId $SessionId
+    } else {
+        Select-CenmDossierRow -SessionId $SessionId -RowId $RowId -ForceReload
+    }
+    Click-CenmNotarizationTab -SessionId $SessionId -QuickIfActive
 }
 
 function Invoke-CenmAuditTokenSignAttempt {
@@ -337,6 +466,8 @@ function Invoke-CenmAuditTokenSignAttempt {
     $State.PinSubmitted = $false
     $State.PinStage = 'WAITING_FOR_DIALOG'
     $State.ManualPinRequest = $false
+    $State.PinDialogProfile = $null
+    $State.SigningPopupVisible = $false
     $signal = $null
     $watcher = $null
     $pinTask = $null
@@ -344,11 +475,6 @@ function Invoke-CenmAuditTokenSignAttempt {
     $outcome = 'SIGN_NOT_STARTED'
     try {
         Assert-CenmNotCancelled
-        $existing = @()
-        if ($State.Pin -and -not $DisableAutoPin) {
-            try { $existing = @(Get-CenmViettelPinDialog | ForEach-Object Handle) }
-            catch { $existing = $null }
-        }
         $target = Get-CenmAuditAttachmentControl -SessionId $SessionId -RowId $RowId -Attachment $Attachment -Action PrepareToken -ExpectedNumber $ExpectedNumber
         if ($target.state -eq 'SIGNED') { return 'ALREADY_SIGNED' }
         $modelWasClear = $false
@@ -372,6 +498,15 @@ function Invoke-CenmAuditTokenSignAttempt {
             }
         }
         if ($target.state -ne 'PREPARED') { return 'SIGNATURE_STATE_UNKNOWN' }
+        $existing = @()
+        if ($State.Pin -and -not $DisableAutoPin) {
+            try { $existing = @(Get-CenmViettelPinDialog | ForEach-Object Handle) }
+            catch { $existing = $null }
+            if ($existing.Count) {
+                $State.PinStage = 'DIALOG_ALREADY_OPEN'
+                Write-CenmAuditProgress STATUS 'Có hộp PIN Viettel mở từ trước. Nếu đang chờ ký tệp này, bấm Điền PIN.'
+            }
+        }
         if ($State.Pin -and $null -ne $existing -and (-not $DisableAutoPin -or $env:CENM_PIN_REQUEST_FILE)) {
             try {
                 $signal = [Threading.ManualResetEventSlim]::new()
@@ -394,14 +529,15 @@ function Invoke-CenmAuditTokenSignAttempt {
         if (-not $button) { throw 'Cannot find the Token (TC) signing button' }
         Write-CenmAuditProgress STATUS 'CENM đã xác nhận dấu X. Đang bấm K.số Token(TC)…'
         $submitted = $true
-        $State.Results[$key] = 'SIGN_UNCONFIRMED'
+        $Attempt.Submissions++
+        $State.Pending[$key] = $Attempt
         $script:CenmAuditSignAttempt = $Attempt
         $State.ArmedAt = [datetime]::UtcNow
         $State.Armed = $true
         try { $null = Invoke-WebDriver POST "/session/$SessionId/element/$button/click" @{} }
         catch {
             # The click may already have started the signing plugin.
-            if (-not (Test-CenmVerificationConnectionError $_) -and $_.ErrorDetails.Message -notmatch 'unexpected alert open') { throw }
+            if ((Test-CenmVerificationConnectionError $_) -or $_.ErrorDetails.Message -notmatch 'unexpected alert open') { throw }
         }
         $deadline = [datetime]::UtcNow.AddSeconds(90)
         $requestedAttention = $false
@@ -420,20 +556,24 @@ function Invoke-CenmAuditTokenSignAttempt {
             } catch {
                 if ($_.ErrorDetails.Message -notmatch 'no such alert') { throw }
             }
-            $mark = Get-CenmAuditAttachmentControl -SessionId $SessionId -RowId $RowId -Attachment $Attachment -Action TokenState -ExpectedNumber $ExpectedNumber
+            $mark = Get-CenmAuditAttachmentControl -SessionId $SessionId -RowId $RowId -Attachment $Attachment -Action TokenState -ExpectedNumber $ExpectedNumber -AlertAlreadyChecked
+            $State.SigningPopupVisible = $mark.state -eq 'SIGNING_PENDING'
             if ($mark.state -eq 'SIGNED') {
                 $Attempt.SuccessObserved = $true
-                Select-CenmDossierRow -SessionId $SessionId -RowId $RowId -ForceReload
-                Click-CenmNotarizationTab -SessionId $SessionId -QuickIfActive
+                Update-CenmAuditSignedDossierView -SessionId $SessionId -RowId $RowId
                 $saved = Get-CenmAuditAttachmentControl -SessionId $SessionId -RowId $RowId -Attachment $Attachment -Action TokenState -ExpectedNumber $ExpectedNumber
                 if ($saved.state -eq 'SIGNED') { $outcome = 'SIGNED'; break }
             }
-            Start-Sleep -Milliseconds 750
+            Start-Sleep -Milliseconds 450
         } while ([datetime]::UtcNow -lt $deadline)
         if ($outcome -ne 'SIGNED') { $outcome = 'SIGN_UNCONFIRMED' }
     } catch {
         if (-not $submitted -and (Test-CenmCancelledRecord $_)) { throw }
         $outcome = if ($submitted) { 'SIGN_UNCONFIRMED' } else { 'SIGN_NOT_STARTED' }
+        if (Test-CenmVerificationConnectionError $_) {
+            Write-CenmAuditProgress EVENT "Mất kết nối khi ký tệp $($Attachment.name). Audit sẽ quay lại hồ sơ này sau khi kết nối."
+            throw
+        }
         if (-not (Test-CenmCancelledRecord $_)) {
             Write-CenmAuditProgress EVENT ("Chi tiết ký Token: " + (((Get-CenmErrorText $_) -split '[\r\n]')[0]))
         }
@@ -450,10 +590,13 @@ function Invoke-CenmAuditTokenSignAttempt {
                 Write-CenmAuditProgress EVENT 'Đã nhận diện hoặc kiểm tra hộp thoại Viettel, nhưng chưa điền được PIN tự động.'
             } elseif ($State.PinSubmitted) {
                 Write-CenmAuditProgress EVENT 'Đã gửi PIN vào hộp thoại Viettel.'
+            } elseif ($submitted -and $outcome -eq 'SIGN_UNCONFIRMED' -and $State.PinStage -eq 'DIALOG_ALREADY_OPEN') {
+                Write-CenmAuditProgress EVENT 'Hộp PIN Viettel đã mở từ trước. Khi lần ký đang chờ, bấm Điền PIN để dùng PIN đã lưu.'
             } elseif ($submitted -and $outcome -eq 'SIGN_UNCONFIRMED') {
                 Write-CenmAuditProgress EVENT 'Ứng dụng chưa nhận diện được hộp thoại PIN Viettel mới trong lần ký này.'
             }
         }
+        if ($State.PinAttempted) { $Attempt.PinAttempted = $true }
         if ($watcher) { $watcher.Dispose() }
         if ($signal) { $signal.Dispose() }
     }

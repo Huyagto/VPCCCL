@@ -88,7 +88,7 @@ $accountSessionMutex = $null
 $accountSessionMutexOwned = $false
 $auditDownloadDirectory = $null
 
-function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null) {
+function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null, [switch]$SkipAlertPreflight) {
     # Callers retain their session argument across recovery. Route those calls
     # to the single active session owned by this worker.
     if ($script:CenmActiveSessionId -and $Path -match '^/session/[^/]+') {
@@ -98,7 +98,7 @@ function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null) {
     $activeId = ([regex]::Match($Path,'^/session/([^/]+)/')).Groups[1].Value
     $connectionCheck = Get-Command Test-CenmRecoverableConnectionText -ErrorAction SilentlyContinue
     $checkAlerts = $activeId -and $Path -notmatch '/alert/|/window(?:/|$)'
-    if ($checkAlerts -and ($Audit -or $connectionCheck)) {
+    if ($checkAlerts -and -not $SkipAlertPreflight -and ($Audit -or $connectionCheck)) {
         $notice=$null
         try { $notice=Invoke-WebDriver GET "/session/$activeId/alert/text" }
         catch { if ($_.ErrorDetails.Message -notmatch 'no such alert') { throw } }

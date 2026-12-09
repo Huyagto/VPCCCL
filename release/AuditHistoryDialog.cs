@@ -21,7 +21,7 @@ internal sealed class AuditHistoryRow
     internal string Issue;
     internal string Category;
 
-    internal int Year { get { return Int32.Parse(Period.Substring(3), CultureInfo.InvariantCulture); } }
+    internal int Year { get { return Int32.Parse(Period.Substring(Period.Length - 4), CultureInfo.InvariantCulture); } }
 }
 
 internal sealed class AuditHistoryDialog : Form
@@ -198,7 +198,7 @@ internal sealed class AuditHistoryDialog : Form
                 string id = Field(fields, header, "DossierId");
                 DateTime month;
                 if (!Regex.IsMatch(id, @"\A[1-9][0-9]{0,31}\z") ||
-                    !DateTime.TryParseExact(period, "MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out month) ||
+                    !DateTime.TryParseExact(period, new[] { "MM/yyyy", "yyyy" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out month) ||
                     month.Year < 1900 || !included.Add(period + "|" + id)) continue;
                 string upload = Field(fields, header, "UploadStatus");
                 string content = Field(fields, header, "ContentStatus");

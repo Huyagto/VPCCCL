@@ -21,7 +21,9 @@
 
 ## Kiểm tra hồ sơ với CENMAudit
 
-Mở ứng dụng riêng `dist/CENMAudit-v1.3.27.exe` trên Windows. Nhập tài khoản và mật khẩu CENM, chọn **Từ năm**, **Đến năm** và nơi lưu CSV trên màn hình chính. Chọn **Chỉ ký Token (TC)** rồi bấm **Bắt đầu ký** để ký tất cả tệp đủ điều kiện trong khoảng năm. Chọn **Đối chiếu PDF** rồi bấm **Bắt đầu kiểm tra** để đọc số công chứng trong PDF. Tích **Ghi nhớ đăng nhập** để lưu đăng nhập bằng cơ chế mã hóa của tài khoản Windows hiện tại. Bỏ tích để xóa thông tin đã lưu.
+Mở ứng dụng riêng `dist/CENMAudit-v1.3.36.exe` trên Windows. Báo cáo mặc định lưu tại `E:\CENMAudit\BaoCao`, với tên mới cho mỗi lượt. Nếu ổ E không dùng được, ứng dụng dùng thư mục Documents. Nhập tài khoản và mật khẩu CENM, chọn **Từ năm**, **Đến năm** rồi chọn **Chỉ ký Token (TC)** để ký hoặc **Đối chiếu PDF** để kiểm tra nội dung.
+
+Trong lượt **Chỉ ký Token (TC)**, hồ sơ đã xác nhận đủ chữ ký được ghi nhớ theo tài khoản và ID hồ sơ. Lượt sau có thể bỏ qua mở hồ sơ đó ngay từ danh sách và ghi `Source=SIGNED_CACHE` trong báo cáo. Nếu hồ sơ đã thay tệp hoặc bổ sung tệp mới, chọn hồ sơ trong **Lịch sử kiểm tra** và chạy lại để kiểm tra trạng thái trên CENM.
 
 Kết quả trên màn hình ghi ngày hồ sơ, số hồ sơ, trang, kết quả đối chiếu và kết quả ký trên cùng một dòng cho mỗi tệp. Nếu danh sách CENM thiếu ngày, màn hình ghi tháng đang kiểm tra. Cột `DossierDate` trong CSV ghi ngày hồ sơ khi có.
 
@@ -35,7 +37,9 @@ Nếu cửa sổ ký che danh sách và chưa tự đóng, ứng dụng mở l�
 
 Khi đang ký và hộp thoại PIN Viettel đang mở, nút **Điền PIN** gửi yêu cầu sử dụng PIN đã cung cấp cho lượt hiện tại. Ứng dụng kiểm tra tiến trình Viettel và chỉ điền vào ô PIN còn trống.
 
-App tự đăng nhập và quét từng tháng trong khoảng năm đã chọn. Cửa sổ hiển thị hồ sơ đang xử lý, số trên CENM và số đọc được trong từng PDF. Khi hoàn tất, bấm **Mở báo cáo**. Nút **Dừng** kết thúc lượt kiểm tra và giữ phần CSV đã ghi. Dòng `PERIOD_ERROR` trong CSV đánh dấu tháng chưa kiểm tra hết.
+Nếu hộp thoại Viettel đang mở mà app chưa nhận diện, chọn ô PIN rồi nhấn **Ctrl+Shift+F8** trong khi lượt ký đang chờ. CENMAudit xác minh tiến trình Viettel trước khi điền. Sau khi CENM xác nhận chữ ký, ứng dụng ghi nhớ đặc điểm cửa sổ để nhận diện ở các lần sau.
+
+App tự đăng nhập và quét từng năm từ 01/01 đến 31/12. Cửa sổ hiển thị hồ sơ đang xử lý, số trên CENM và số đọc được trong từng PDF. Khi hoàn tất, bấm **Mở báo cáo**. Nút **Dừng** kết thúc lượt kiểm tra và giữ phần CSV đã ghi. Dòng `PERIOD_ERROR` trong CSV đánh dấu khoảng ngày chưa kiểm tra hết.
 
 Mở **Lịch sử kiểm tra** để chọn báo cáo gần đây hoặc bấm **Chọn CSV cũ…**. Sau lượt ký, chọn **Đối chiếu PDF** trên màn hình chính rồi lọc **Chưa đối chiếu PDF** trong lịch sử. Đánh dấu các hồ sơ cần xử lý rồi bấm **Chạy lại hồ sơ đã chọn**. Các bộ lọc khác gồm **Chưa có tệp đính kèm**, **Chưa đọc được PDF** và **Chưa kiểm tra xong**. Ứng dụng tìm đúng ID hồ sơ trong các tháng liên quan, kiểm tra danh sách tệp hiện tại trên CENM và ghi ra CSV mới. Hồ sơ vẫn chưa tìm thấy được ghi là `RETRY_PENDING` để có thể chọn lại sau.
 

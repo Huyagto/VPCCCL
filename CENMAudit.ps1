@@ -33,8 +33,8 @@ if ($ReadCredentialFromStdin) {
         if ($ReadRetrySelectionFromStdin) {
             $selection = @($reader.ReadLine() | ConvertFrom-Json | ForEach-Object { $_ })
             if (-not $selection.Count -or @($selection | Where-Object {
-                $_.DossierId -notmatch '^[1-9][0-9]{0,31}$' -or $_.Period -notmatch '^(0[1-9]|1[0-2])/[0-9]{4}$' -or
-                [int]$_.Period.Substring(3) -lt $FromYear -or [int]$_.Period.Substring(3) -gt $ToYear
+                $_.DossierId -notmatch '^[1-9][0-9]{0,31}$' -or $_.Period -notmatch '^(?:(?:0[1-9]|1[0-2])/)?[0-9]{4}$' -or
+                [int]($_.Period -split '/')[-1] -lt $FromYear -or [int]($_.Period -split '/')[-1] -gt $ToYear
             }).Count) { throw 'Danh sách hồ sơ chạy lại không hợp lệ.' }
             $options.RetryDossiers = $selection
         }

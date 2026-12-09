@@ -4,6 +4,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -14,8 +15,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("CENMAudit")]
 [assembly: AssemblyProduct("CENMAudit")]
 [assembly: AssemblyDescription("Kiểm tra PDF hồ sơ công chứng trên CENM")]
-[assembly: AssemblyVersion("1.3.27.0")]
-[assembly: AssemblyFileVersion("1.3.27.0")]
+[assembly: AssemblyVersion("1.3.36.0")]
+[assembly: AssemblyFileVersion("1.3.36.0")]
 
 internal sealed class AuditLauncher : Form
 {
@@ -46,6 +47,14 @@ internal sealed class AuditLauncher : Form
     private readonly System.Windows.Forms.Timer chromeTimer = new System.Windows.Forms.Timer { Interval = 400 };
     private string cancelFile;
     private string pinRequestFile;
+    private bool pinShortcutRegistered;
+    private const int PinShortcutId = 0x5049;
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+    [DllImport("user32.dll")]
+    private static extern bool UnregisterHotKey(IntPtr window, int id);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
     private string completedReport;
     private bool running;
     private int chromeProcess;
@@ -91,8 +100,7 @@ internal sealed class AuditLauncher : Form
         toYear.AccessibleName = "Đến năm";
         reportPath.Dock = DockStyle.Fill;
         reportPath.AccessibleName = "Nơi lưu báo cáo CSV";
-        reportPath.Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            "CENMAudit-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".csv");
+        reportPath.Text = NewReportPath(DefaultReportDirectory(), "CENMAudit-");
 
         Controls.Add(BuildLayout());
         sign.CheckedChanged += delegate
@@ -135,16 +143,7 @@ internal sealed class AuditLauncher : Form
         start.Click += delegate { RunAudit(null); };
         history.Click += OpenHistory;
         cancel.Click += delegate { RequestCancellation(); };
-        fillPin.Click += delegate
-        {
-            if (!fillPin.Enabled) return;
-            try
-            {
-                File.WriteAllText(pinRequestFile, "");
-                AppendLog("Đã yêu cầu điền PIN vào hộp thoại Viettel đang chờ.");
-            }
-            catch (Exception error) { AppendLog(error.Message); }
-        };
+        fillPin.Click += delegate { RequestPinEntry(IntPtr.Zero); };
         openReport.Click += delegate
         {
             try { Process.Start(new ProcessStartInfo(completedReport) { UseShellExecute = true }); }
@@ -348,9 +347,33 @@ internal sealed class AuditLauncher : Form
         }
     }
 
+    private static string DefaultReportDirectory()
+    {
+        const string preferred = @"E:\CENMAudit\BaoCao";
+        if (Directory.Exists(@"E:\"))
+        {
+            try { return Directory.CreateDirectory(preferred).FullName; }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+    }
+
+    private static string NewReportPath(string directory, string prefix)
+    {
+        string name = prefix + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+        string path = Path.Combine(directory, name + ".csv");
+        for (int suffix = 2; File.Exists(path); suffix++)
+            path = Path.Combine(directory, name + "-" + suffix + ".csv");
+        return path;
+    }
+
     private void ChooseReport(object sender, EventArgs args)
     {
-        using (var dialog = new SaveFileDialog { Filter = "Báo cáo CSV (*.csv)|*.csv", DefaultExt = "csv", FileName = Path.GetFileName(reportPath.Text) })
+        using (var dialog = new SaveFileDialog {
+            Filter = "Báo cáo CSV (*.csv)|*.csv", DefaultExt = "csv",
+            InitialDirectory = Path.GetDirectoryName(reportPath.Text), FileName = Path.GetFileName(reportPath.Text)
+        })
         {
             if (dialog.ShowDialog(this) == DialogResult.OK) reportPath.Text = dialog.FileName;
         }
@@ -373,9 +396,10 @@ internal sealed class AuditLauncher : Form
         try
         {
             string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            var reports = RecentReports().Concat(Directory.Exists(documents)
-                ? Directory.EnumerateFiles(documents, "CENMAudit-*.csv").OrderByDescending(File.GetLastWriteTime)
-                : Enumerable.Empty<string>());
+            var reports = RecentReports().Concat(new[] { DefaultReportDirectory(), documents }
+                .Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists)
+                .SelectMany(directory => Directory.EnumerateFiles(directory, "CENMAudit-*.csv"))
+                .OrderByDescending(File.GetLastWriteTime));
             using (var dialog = new AuditHistoryDialog(reports.Distinct(StringComparer.OrdinalIgnoreCase).Take(30)))
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
@@ -383,8 +407,8 @@ internal sealed class AuditLauncher : Form
                 catch (Exception error) { AppendLog("Không cập nhật được lịch sử báo cáo. " + error.Message); }
                 using (var chooser = new SaveFileDialog {
                     Filter = "Báo cáo CSV (*.csv)|*.csv", DefaultExt = "csv",
-                    InitialDirectory = Path.GetDirectoryName(dialog.SourcePath),
-                    FileName = "CENMAudit-ChayLai-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".csv"
+                    InitialDirectory = DefaultReportDirectory(),
+                    FileName = Path.GetFileName(NewReportPath(DefaultReportDirectory(), "CENMAudit-ChayLai-"))
                 })
                 {
                     if (chooser.ShowDialog(this) == DialogResult.OK) RunAudit(dialog.SelectedDossiers, chooser.FileName);
@@ -459,8 +483,17 @@ internal sealed class AuditLauncher : Form
             }
             cancel.Enabled = true;
             fillPin.Enabled = signFiles && pin.Length > 0;
+            if (fillPin.Enabled)
+            {
+                pinShortcutRegistered = RegisterHotKey(Handle, PinShortcutId, 0x4006, (uint)Keys.F8);
+                if (pinShortcutRegistered)
+                    AppendLog("Nếu ô PIN Viettel còn trống, chọn ô PIN trong hộp thoại và nhấn Ctrl+Shift+F8.");
+                else
+                    AppendLog("Không đăng ký được phím Ctrl+Shift+F8. Có thể bấm Điền PIN trong CENMAudit.");
+            }
+            string ytsPinHash = signFiles && pin.Length > 0 ? ApproveYtsPinPlugin() : "";
             IProgress<string> progress = new Progress<string>(ShowProgress);
-            int exitCode = await Task.Run(() => RunWorker(appData, firstYear, lastYear, output, account, secret, signFiles, pin, selection, progress));
+            int exitCode = await Task.Run(() => RunWorker(appData, firstYear, lastYear, output, account, secret, signFiles, pin, ytsPinHash, selection, progress));
             status.Text = File.Exists(cancelFile) ? "Đã dừng kiểm tra." :
                 exitCode == 0 && File.Exists(output)
                     ? (signFiles ? "Đã chạy xong lượt ký. Có thể mở báo cáo CSV." : "Đã kiểm tra xong. Có thể mở báo cáo CSV.")
@@ -476,12 +509,18 @@ internal sealed class AuditLauncher : Form
             try { File.Delete(pinRequestFile); } catch (IOException error) { AppendLog(error.Message); }
             catch (UnauthorizedAccessException error) { AppendLog(error.Message); }
             fillPin.Enabled = false;
+            if (pinShortcutRegistered)
+            {
+                UnregisterHotKey(Handle, PinShortcutId);
+                pinShortcutRegistered = false;
+            }
             completedReport = output;
             openReport.Enabled = File.Exists(output);
             if (openReport.Enabled)
             {
                 try { RememberReport(output); }
                 catch (Exception error) { AppendLog("Không cập nhật được lịch sử báo cáo. " + error.Message); }
+                if (selection == null) reportPath.Text = NewReportPath(Path.GetDirectoryName(output), "CENMAudit-");
             }
             running = cancel.Enabled = false;
             fromYear.Enabled = toYear.Enabled = reportPath.Enabled = browse.Enabled = start.Enabled = history.Enabled =
@@ -490,8 +529,43 @@ internal sealed class AuditLauncher : Form
         }
     }
 
+    private string ApproveYtsPinPlugin()
+    {
+        string executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"YTS.Plugin\YTS.Plugin.exe");
+        if (!File.Exists(executable)) return "";
+        string approval = Path.Combine(appData, "yts-pin-approval.dat");
+        try
+        {
+            string hash;
+            using (var sha = SHA256.Create())
+            using (var stream = File.OpenRead(executable))
+                hash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
+            if (File.Exists(approval))
+            {
+                try
+                {
+                    byte[] data = ProtectedData.Unprotect(File.ReadAllBytes(approval), null, DataProtectionScope.CurrentUser);
+                    if (Encoding.UTF8.GetString(data) == hash) return hash;
+                }
+                catch (CryptographicException) { }
+            }
+            if (MessageBox.Show(this,
+                "Hộp PIN của CENM có thể do YTS.Plugin mở. Bản cài trên máy cần được xác nhận trước khi nhận PIN đã lưu.\r\n\r\n" +
+                executable + "\r\n\r\nCho phép đúng bản cài này nhận PIN trong lúc ký CENM?",
+                "Xác nhận plugin nhập PIN", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                return "";
+            SaveProtectedText(approval, hash);
+            return hash;
+        }
+        catch (Exception error)
+        {
+            AppendLog("Không xác nhận được bản cài YTS để tự nhập PIN. " + error.Message);
+            return "";
+        }
+    }
+
     private int RunWorker(string appData, int firstYear, int lastYear, string output, string account, string secret, bool signFiles,
-        string pin, AuditHistoryRow[] selection, IProgress<string> progress)
+        string pin, string ytsPinHash, AuditHistoryRow[] selection, IProgress<string> progress)
     {
         string workerRoot = Path.Combine(appData, "worker");
         Assembly assembly = Assembly.GetExecutingAssembly();
@@ -525,6 +599,7 @@ internal sealed class AuditLauncher : Form
         info.EnvironmentVariables["CENM_DATA_DIR"] = appData;
         info.EnvironmentVariables["CENM_CANCEL_FILE"] = cancelFile;
         info.EnvironmentVariables["CENM_PIN_REQUEST_FILE"] = pinRequestFile;
+        info.EnvironmentVariables["CENM_YTS_PIN_HASH"] = ytsPinHash;
         info.EnvironmentVariables.Remove("CENM_RUN_LOG");
         info.EnvironmentVariables.Remove("CENM_LOG_DIR");
         using (var process = new Process { StartInfo = info })
@@ -544,6 +619,29 @@ internal sealed class AuditLauncher : Form
             process.WaitForExit();
             return process.ExitCode;
         }
+    }
+
+    protected override void WndProc(ref Message message)
+    {
+        if (message.Msg == 0x0312 && message.WParam.ToInt64() == PinShortcutId)
+        {
+            IntPtr foreground = GetForegroundWindow();
+            if (foreground != IntPtr.Zero && foreground != Handle) RequestPinEntry(foreground);
+            return;
+        }
+        base.WndProc(ref message);
+    }
+
+    private void RequestPinEntry(IntPtr foreground)
+    {
+        if (!fillPin.Enabled) return;
+        try
+        {
+            string request = foreground == IntPtr.Zero ? "" : foreground.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
+            File.WriteAllText(pinRequestFile, request);
+            AppendLog("Đã yêu cầu điền PIN vào hộp thoại Viettel đang chờ.");
+        }
+        catch (Exception error) { AppendLog(error.Message); }
     }
 
     private void RequestCancellation()

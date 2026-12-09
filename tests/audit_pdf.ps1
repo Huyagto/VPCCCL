@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory)][string]$SamplePdf,
     [Parameter(Mandatory)][string]$ExpectedNumber,
     [switch]$SignOnly,
@@ -19,19 +19,20 @@ function Test-CenmVerificationConnectionError { param($Record) $Record.Exception
 function Resolve-CenmVerificationConnection { $script:recoveryCount++ }
 function Set-CenmDateRange {
     param($SessionId,$NgayBatDau,$NgayKetThuc)
-    $script:currentPeriod = $NgayBatDau.Substring(3)
+    $script:currentPeriod = $NgayBatDau.Substring(6)
     $null = $script:periods.Add($script:currentPeriod)
-    if ($script:currentPeriod -eq '01/2020' -and $script:recoveryCount -eq 0) { throw 'Fixture connection lost' }
-    if ($script:currentPeriod -eq '02/2021') { throw 'Fixture month unavailable' }
-    if ($script:currentPeriod -eq '02/2020' -and $NgayKetThuc -ne '29/02/2020') { throw 'Leap day missing' }
+    if ($script:currentPeriod -eq '2020' -and $script:recoveryCount -eq 0) { throw 'Fixture connection lost' }
+    if ($script:currentPeriod -eq '2021') { throw 'Fixture month unavailable' }
+    if ($NgayBatDau -ne "01/01/$script:currentPeriod" -or $NgayKetThuc -ne "31/12/$script:currentPeriod") { throw 'Expected a full calendar year' }
 }
 function Set-CenmAllUsers {}
 function Click-CenmNotarizationTab {}
+function Wait-CenmPageIdle {}
 function Set-CenmListPage {
-    if ($script:currentPeriod -eq '01/2020') { return @{total=1; rows=@(@{id='101'; number='HS1'})} }
-    if ($script:currentPeriod -eq '01/2022') { return @{total=1; rows=@(@{id='104'; number='HS4'})} }
-    if ($script:currentPeriod -eq '01/2023') { return @{total=1; rows=@(@{id='105'; number='HS5'})} }
-    if ($script:currentPeriod -eq '12/2026') { return @{total=1; rows=@(@{id='102'; number='HS2'})} }
+    if ($script:currentPeriod -eq '2020') { return @{total=1; rows=@(@{id='101'; number='HS1'})} }
+    if ($script:currentPeriod -eq '2022') { return @{total=1; rows=@(@{id='104'; number='HS4'})} }
+    if ($script:currentPeriod -eq '2023') { return @{total=1; rows=@(@{id='105'; number='HS5'})} }
+    if ($script:currentPeriod -eq '2026') { return @{total=1; rows=@(@{id='102'; number='HS2'})} }
     return @{total=0; rows=@()}
 }
 function Select-CenmDossierRow {
@@ -42,13 +43,13 @@ function Select-CenmDossierRow {
     }
 }
 function Get-CenmSelectedCC {
-    if ($script:currentPeriod -eq '01/2022') { return '' }
-    if ($script:currentPeriod -eq '01/2020') { return $script:sampleNotaryNumber }
+    if ($script:currentPeriod -eq '2022') { return '' }
+    if ($script:currentPeriod -eq '2020') { return $script:sampleNotaryNumber }
     [string]([long]$script:sampleNotaryNumber + 1)
 }
 $script:readNotaryNumber = ${function:Get-CenmAuditPdfNotaryNumber}
 function Get-CenmAuditPdfNotaryNumber([string]$Path) {
-    if ($script:currentPeriod -ne '01/2022') { & $script:readNotaryNumber $Path }
+    if ($script:currentPeriod -ne '2022') { & $script:readNotaryNumber $Path }
 }
 
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
@@ -165,6 +166,11 @@ window.renderSignature = () => {
     fields.chon = '';
     otherFields.chon = '';
 };
+window.verificationReloads = 0;
+window.pcchs_hs_P_CHUYEN_HANG = () => {
+    window.verificationReloads++;
+    window.renderSignature();
+};
 document.getElementById('sign').onclick = () => {
     const selected = nativeGridMark ? fields.chon === 'X' : document.getElementById('mark').checked;
     if (!selected || otherFields.chon || document.getElementById('other').checked) throw Error('Wrong rows selected!');
@@ -201,16 +207,16 @@ document.getElementById('view').onclick = () => {
         (($details[0].Numbers -join '') -replace '^0+(?=\d)', '') -ne ($ExpectedNumber -replace '^0+(?=\d)', ''))) {
         throw ($row | ConvertTo-Json -Compress)
     }
-    if ($script:periods.Count -ne 84 -or $script:recoveryCount -ne 1 -or $rows.Count -ne 5 -or
-        $rows[1].Period -ne '02/2021' -or $rows[1].UploadStatus -ne 'PERIOD_ERROR' -or
+    if ($script:periods.Count -ne 7 -or $script:recoveryCount -ne 1 -or $rows.Count -ne 5 -or
+        $rows[1].Period -ne '2021' -or $rows[1].UploadStatus -ne 'PERIOD_ERROR' -or
         $rows[2].ContentStatus -ne $unreadable -or $rows[2].SignatureStatus -ne 'SIGNED' -or
         $rows[3].SignatureStatus -ne 'SIGN_UNCONFIRMED' -or
-        $rows[4].Period -ne '12/2026' -or $rows[4].ContentStatus -ne $mismatched -or $rows[4].SignatureStatus -ne 'SIGNED') {
+        $rows[4].Period -ne '2026' -or $rows[4].ContentStatus -ne $mismatched -or $rows[4].SignatureStatus -ne 'SIGNED') {
         throw 'Audit did not report the unconfirmed signature and continue signing subsequent attachments.'
     }
     $attachment = @{name='Attachment A'; type='VB'; id='a1'}
-    $token = @{Results=@{}}
-    $script:currentPeriod = '01/2020'
+    $token = @{Results=@{}; Pending=@{}}
+    $script:currentPeriod = '2020'
     Select-CenmDossierRow -SessionId $id -RowId '101'
     if ((Invoke-CenmAuditTokenSign -SessionId $id -RowId '101' -ExpectedNumber $ExpectedNumber -Attachment $attachment -State $token) -ne 'ALREADY_SIGNED') {
         throw 'Previously signed attachment was not skipped'
@@ -226,6 +232,9 @@ document.getElementById('view').onclick = () => {
     }
     if ($NativeGridMark -and (Invoke-WebDriver POST "/session/$id/execute/sync" @{script='return window.markClicks;';args=@()}) -ne 6) {
         throw 'Column X did not receive one real mouse action per signing attempt'
+    }
+    if ((Invoke-WebDriver POST "/session/$id/execute/sync" @{script='return window.verificationReloads;';args=@()}) -ne 3) {
+        throw 'Each successful signature should reload the selected dossier exactly once for verification'
     }
     $null = Invoke-WebDriver POST "/session/$id/execute/sync" @{
         script = 'const p=document.createElement("div"); p.id="popup_kyso"; p.style="position:fixed;inset:0"; document.body.appendChild(p);'

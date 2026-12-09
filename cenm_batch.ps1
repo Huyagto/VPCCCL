@@ -27,6 +27,7 @@ const text = el => el ? el.textContent.replace(/\u00a0/g, ' ').trim() : '';
 const rows = [...grid.querySelectorAll('tr[hang]')].map(row => ({
     id: text(row.querySelector('[cot="so_id"]')),
     number: text(row.querySelector('[cot="so_hs"]')),
+    notaryNumber: text(row.querySelector('[cot="so_cc" i]')),
     date: text(row.querySelector('[cot="ngay_cc" i], [cot="ngay_hs" i], [cot="ngay" i]'))
 })).filter(row => row.id && row.number && Number(row.id) > 0);
 const input = document.getElementById(prefix + '_slide_an');
@@ -66,8 +67,21 @@ return Number(input.value);
         Start-Sleep -Milliseconds 500
         Wait-CenmPageIdle -SessionId $SessionId
         $nextState = Get-CenmListPage -SessionId $SessionId
+        if ($Audit -and ($nextState.page -ne $nextPage -or
+            (($state.rows.id -join ',') -eq ($nextState.rows.id -join ',')))) {
+            throw "CENM_RELOGIN_REQUIRED: Khong xac nhan duoc danh sach trang $nextPage."
+        }
         if ($nextState.page -ne $nextPage) { throw "Khong chuyen duoc tu trang $($state.page) sang trang $nextPage." }
         $state=$nextState
+    }
+    if ($Audit) {
+        $null = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{script=@'
+const prefix = 'ctl00_ContentPlaceHolder1_GR_lke_slide';
+const input = document.getElementById(prefix + '_an');
+const label = document.getElementById(prefix + '_hien');
+if (label && input && Number(input.value) === arguments[0]) label.textContent = String(arguments[0]);
+'@
+            args=@($state.page)}
     }
     return $state
 }
