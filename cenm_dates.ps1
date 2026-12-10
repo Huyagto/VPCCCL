@@ -106,27 +106,30 @@ function Open-CenmScanFolder {
 }
 
 function Wait-CenmPageIdle {
-    param([Parameter(Mandatory)][string]$SessionId, [int]$WaitSeconds = 60)
+    param([Parameter(Mandatory)][string]$SessionId, [int]$WaitSeconds = 60, [switch]$ConfirmedSigningRefresh)
     $script = @'
 function idle(win) {
     try {
         if (win.document.readyState !== 'complete') return false;
         const activity = win.__cenmActivity;
-        if (activity && (activity.pending > 0 || Date.now() - activity.last < 1500)) return false;
+        if (activity && (activity.pending > 0 || Date.now() - activity.last < quietMilliseconds)) return false;
         if (win.Sys && win.Sys.WebForms && win.Sys.WebForms.PageRequestManager &&
             win.Sys.WebForms.PageRequestManager.getInstance().get_isInAsyncPostBack()) return false;
         for (let i = 0; i < win.frames.length; i++) if (!idle(win.frames[i])) return false;
     } catch (_) { /* Ignore inaccessible frames. */ }
     return true;
 }
+const quietMilliseconds = arguments[0];
 return idle(window);
 '@
+    $quietMilliseconds = if ($ConfirmedSigningRefresh) { 750 } else { 1500 }
+    $pollMilliseconds = if ($ConfirmedSigningRefresh) { 150 } else { 500 }
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     do {
         Assert-CenmNotCancelled
-        $idle = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{ script = $script; args = @() }
+        $idle = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{ script = $script; args = @($quietMilliseconds) }
         if ($idle) { return }
-        Start-Sleep -Milliseconds 500
+        Start-Sleep -Milliseconds $pollMilliseconds
     } while ((Get-Date) -lt $deadline)
     Write-CenmLog 'PAGE_IDLE_TIMEOUT' @{ WaitSeconds = $WaitSeconds }
     throw "CENM_RELOGIN_REQUIRED: Trang CENM chua tai xong sau $WaitSeconds giay. Can khoi phuc phien va doi chieu file da luu."
@@ -182,7 +185,7 @@ return {found: true, all: label() === 'tatca', label: el.textContent, clicked};
 }
 
 function Click-CenmNotarizationTab {
-    param([Parameter(Mandatory)][string]$SessionId, [int]$WaitSeconds = 30, [switch]$QuickIfActive)
+    param([Parameter(Mandatory)][string]$SessionId, [int]$WaitSeconds = 30, [switch]$QuickIfActive, [switch]$PageAlreadyIdle)
     $script = @'
 function find(win) {
     try {
@@ -211,7 +214,7 @@ if (arguments[0] && !active()) {
 }
 return {active: active(), clicked};
 '@
-    Wait-CenmPageIdle -SessionId $SessionId
+    if (-not $PageAlreadyIdle) { Wait-CenmPageIdle -SessionId $SessionId }
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     $stableSince = $null
     $attempts = 0
@@ -274,10 +277,11 @@ if (apply) {
     // Track requests started by the date handlers before dispatching events.
     for (const win of new Set(inputs.map(el => el.ownerDocument.defaultView))) {
         if (!win.__cenmActivity) {
-            const state = win.__cenmActivity = {pending: 0, last: Date.now()};
+            const state = win.__cenmActivity = {pending: 0, last: Date.now(), started: 0};
             const originalSend = win.XMLHttpRequest.prototype.send;
             win.XMLHttpRequest.prototype.send = function(...args) {
                 state.pending++;
+                state.started++;
                 state.last = Date.now();
                 let finished = false;
                 const finish = () => {

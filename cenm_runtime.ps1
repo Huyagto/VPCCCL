@@ -135,7 +135,10 @@ function Invoke-CenmReadWithRecovery {
                 $lastProgress = $currentProgress
             }
             $attempt++
-            if ($attempt -gt 3) { throw 'Khong the khoi phuc trang sau 3 lan. Da dung; cac file da luu duoc giu nguyen. Xem log de kiem tra.' }
+            if ($attempt -gt 3) {
+                $lastError = ((Get-CenmErrorText $_) -split '[\r\n]')[0]
+                throw "Không thể khôi phục CENM sau 3 lần. Lỗi cuối: $lastError. Xem log: $script:CenmLogPath"
+            }
             Write-CenmLog 'READ_RETRY' @{ Attempt = $attempt; Number = $Number; Error = (Get-CenmErrorText $_) }
             if(Get-Command Set-CenmClientStatus -ErrorAction SilentlyContinue){
                 $statusMessage="Mất kết nối CENM. Đang tự khôi phục lần $attempt/3..."

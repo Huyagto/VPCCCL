@@ -7,6 +7,9 @@ param(
     [switch]$ReadRetrySelectionFromStdin,
     [switch]$SignWithToken,
     [switch]$SignOnly,
+    [switch]$ParallelSigning,
+    [ValidateRange(1,12)][int]$FirstMonth = 1,
+    [ValidateRange(1,12)][int]$LastMonth = 12,
     [switch]$ControlChromeWindow
 )
 $ErrorActionPreference = 'Stop'
@@ -16,6 +19,15 @@ $report = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPat
 if (Test-Path -LiteralPath $report) { throw "Report already exists: $report" }
 if ($SignOnly) { $SignWithToken = $true }
 $options = @{ FromYear = $FromYear; ToYear = $ToYear; ReportPath = $report; SignWithToken = [bool]$SignWithToken; SignOnly = [bool]$SignOnly }
+if ($ParallelSigning) {
+    if (-not $SignOnly -or $ReadRetrySelectionFromStdin) { throw 'Parallel signing requires a year range in sign-only mode.' }
+    $env:CENM_PARALLEL_SIGNING = '1'
+}
+if ($FirstMonth -ne 1 -or $LastMonth -ne 12) {
+    if (-not $SignOnly -or $ReadRetrySelectionFromStdin -or ($FromYear -eq $ToYear -and $FirstMonth -gt $LastMonth)) { throw 'Invalid signing month range.' }
+    $options.FirstMonth = $FirstMonth
+    $options.LastMonth = $LastMonth
+}
 $credential = $null
 if ($ReadRetrySelectionFromStdin -and -not $ReadCredentialFromStdin) { throw 'Expected retry selection over redirected input.' }
 if ($ReadCredentialFromStdin) {

@@ -18,6 +18,7 @@ internal sealed class AuditHistoryRow
     public string Period { get; set; }
 
     internal string Attachments;
+    internal string NotaryNumber;
     internal string Issue;
     internal string Category;
 
@@ -44,7 +45,7 @@ internal sealed class AuditHistoryDialog : Form
     internal AuditHistoryRow[] SelectedDossiers { get; private set; }
     internal string SourcePath { get; private set; }
 
-    internal AuditHistoryDialog(IEnumerable<string> recentReports)
+    internal AuditHistoryDialog(IEnumerable<string> recentReports, bool allowRetry = true)
     {
         Text = "Lịch sử kiểm tra CENMAudit";
         StartPosition = FormStartPosition.CenterParent;
@@ -70,11 +71,12 @@ internal sealed class AuditHistoryDialog : Form
         layout.Controls.Add(filters, 0, 1);
         layout.SetColumnSpan(filters, 2);
 
-        rows.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Chọn", AutoSizeMode = DataGridViewAutoSizeColumnMode.None, Width = 55 });
+        rows.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Chọn", AutoSizeMode = DataGridViewAutoSizeColumnMode.None, Width = 55, Visible = allowRetry });
         AddColumn("Ngày / tháng", 15);
         AddColumn("Số hồ sơ", 22);
-        AddColumn("Tệp đính kèm", 30);
-        AddColumn("Kết quả kiểm tra", 33);
+        AddColumn("Số CC", 12);
+        AddColumn("Tệp đính kèm", 25);
+        AddColumn("Kết quả kiểm tra", 26);
         layout.Controls.Add(rows, 0, 2);
         layout.SetColumnSpan(rows, 2);
 
@@ -82,7 +84,9 @@ internal sealed class AuditHistoryDialog : Form
         var selectAll = new Button { Text = "Chọn tất cả trong bộ lọc", AutoSize = true };
         var clear = new Button { Text = "Bỏ chọn", AutoSize = true };
         var close = new Button { Text = "Đóng", DialogResult = DialogResult.Cancel, AutoSize = true };
-        actions.Controls.AddRange(new Control[] { selectAll, clear, retry, close });
+        if (allowRetry) actions.Controls.AddRange(new Control[] { selectAll, clear, retry });
+        actions.Controls.Add(close);
+        close.Click += delegate { Close(); };
         layout.Controls.Add(actions, 0, 3);
         layout.SetColumnSpan(actions, 2);
         CancelButton = close;
@@ -140,7 +144,7 @@ internal sealed class AuditHistoryDialog : Form
                 if (filter.SelectedIndex >= 1 && filter.SelectedIndex < filter.Items.Count - 1 &&
                     item.Category != (string)filter.SelectedItem) continue;
                 int index = rows.Rows.Add(false, String.IsNullOrEmpty(item.DossierDate) ? item.Period : item.DossierDate,
-                    item.DossierNumber, item.Attachments, item.Issue);
+                    item.DossierNumber, String.IsNullOrEmpty(item.NotaryNumber) ? "—" : item.NotaryNumber, item.Attachments, item.Issue);
                 rows.Rows[index].Tag = item;
             }
         }
@@ -205,7 +209,8 @@ internal sealed class AuditHistoryDialog : Form
                 string category = null;
                 string issue = content;
                 if (upload == "NOT_UPLOADED" || content == "NO_FILE") category = "Chưa có tệp đính kèm";
-                else if (upload == "RETRY_PENDING" || upload == "ERROR" || content == "NOT_CHECKED") category = "Chưa kiểm tra xong";
+                else if (upload == "RETRY_PENDING" || upload == "ERROR" || content == "NOT_CHECKED" ||
+                    Field(fields, header, "SignatureStatus") == "TOKEN_PERMISSION_DENIED") category = "Chưa kiểm tra xong";
                 else if (content == "REVIEW_DEFERRED") category = "Chưa đối chiếu PDF";
                 else if (ReadFailures.Contains(content) || HasAttachmentReadFailure(json, Field(fields, header, "AttachmentChecks")))
                     category = "Chưa đọc được PDF";
@@ -217,6 +222,7 @@ internal sealed class AuditHistoryDialog : Form
                 result.Add(new AuditHistoryRow {
                     DossierId = id, Period = period, DossierNumber = Field(fields, header, "DossierNumber"),
                     DossierDate = Field(fields, header, "DossierDate"), Attachments = Field(fields, header, "AttachmentNames"),
+                    NotaryNumber = Field(fields, header, "NotaryNumber"),
                     Issue = issue, Category = category
                 });
             }

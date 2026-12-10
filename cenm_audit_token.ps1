@@ -299,12 +299,7 @@ public static class CenmNativePinEdit {
             result != IntPtr.Zero) return false;
         IntPtr data = Marshal.SecureStringToGlobalAllocUnicode(pin);
         try {
-            bool set = SendMessageTimeout(window, 0x000C, IntPtr.Zero, data, 2, 1000, out result) != IntPtr.Zero &&
-                result != IntPtr.Zero;
-            if (set) return true;
-            // Only try keyboard messages when the control can confirm it is still empty.
-            if (SendMessageTimeout(window, 0x000E, IntPtr.Zero, IntPtr.Zero, 2, 300, out result) == IntPtr.Zero ||
-                result != IntPtr.Zero) return false;
+            // Enter each character so the Viettel edit receives its normal input notifications.
             for (int i = 0; i < pin.Length; i++)
             {
                 int character = (ushort)Marshal.ReadInt16(data, i * 2);
@@ -399,6 +394,24 @@ function Wait-CenmViettelPinDialog {
 
 function Invoke-CenmAuditTokenSign {
     param([string]$SessionId,[string]$RowId,$Attachment,[string]$ExpectedNumber,$State)
+    if ($env:CENM_PARALLEL_SIGNING -ne '1') { return Invoke-CenmAuditTokenSignCore @PSBoundParameters }
+    $tokenLock = [Threading.Mutex]::new($false, 'Local\CENMAudit-Viettel-Token')
+    $owned = $false
+    try {
+        Write-CenmAuditProgress STATUS 'Đang chờ lượt dùng USB Token…'
+        while (-not $owned) {
+            Assert-CenmNotCancelled
+            try { $owned = $tokenLock.WaitOne(250) } catch [Threading.AbandonedMutexException] { $owned = $true }
+        }
+        return Invoke-CenmAuditTokenSignCore @PSBoundParameters
+    } finally {
+        if ($owned) { $tokenLock.ReleaseMutex() }
+        $tokenLock.Dispose()
+    }
+}
+
+function Invoke-CenmAuditTokenSignCore {
+    param([string]$SessionId,[string]$RowId,$Attachment,[string]$ExpectedNumber,$State)
     $key = ConvertTo-Json -InputObject @($RowId,$Attachment.id,$Attachment.name) -Compress
     if ($State.Results.ContainsKey($key)) { return $State.Results[$key] }
     if (-not $Attachment.id) { return 'ATTACHMENT_ID_UNAVAILABLE' }
@@ -426,7 +439,7 @@ function Invoke-CenmAuditTokenSign {
                 if ($retry -in 'SIGNED','ALREADY_SIGNED') { $outcome = 'SIGNED' }
             }
         } catch {
-            if ((Test-CenmCancelledRecord $_) -or (Test-CenmVerificationConnectionError $_)) { throw }
+            if ((Test-CenmCancelledRecord $_) -or (Test-CenmVerificationConnectionError $_) -or (Test-CenmAuditTokenPermissionNotice (Get-CenmErrorText $_))) { throw }
             Write-CenmAuditProgress EVENT ("Chưa thể thử lại Token: " + (((Get-CenmErrorText $_) -split '[\r\n]')[0]))
         }
     }
@@ -437,7 +450,7 @@ function Invoke-CenmAuditTokenSign {
     if ($outcome -eq 'SIGNED' -and $State.PinDialogProfile -and $env:CENM_DATA_DIR) {
         try {
             [IO.File]::WriteAllText((Join-Path $env:CENM_DATA_DIR 'viettel-pin-dialog.txt'), $State.PinDialogProfile)
-            Write-CenmAuditProgress EVENT 'Đã ghi nhớ mẫu hộp PIN Viettel cho các lần ký sau.'
+            Write-CenmAuditProgress STATUS 'Đã ghi nhớ mẫu hộp PIN Viettel cho các lần ký sau.'
         } catch { Write-CenmAuditProgress EVENT 'Chưa lưu được mẫu hộp PIN Viettel.' }
     }
     return $outcome
@@ -446,18 +459,21 @@ function Invoke-CenmAuditTokenSign {
 function Update-CenmAuditSignedDossierView {
     param([string]$SessionId,[string]$RowId)
     $refresh = @'
-if (String(window.b_so_id) !== arguments[0] || typeof pcchs_hs_P_CHUYEN_HANG !== 'function') return false;
+if (String(window.b_so_id) !== arguments[0] || typeof pcchs_hs_P_CHUYEN_HANG !== 'function') return { refreshed: false };
+const activity = window.__cenmActivity;
+const started = activity?.started;
 if (window.b_choAct) clearTimeout(window.b_choAct);
 pcchs_hs_P_CHUYEN_HANG(0);
-return true;
+return { refreshed: true, requestObserved: Number.isInteger(started) && activity.started > started };
 '@
-    if (Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{script=$refresh;args=@($RowId)}) {
-        Start-Sleep -Milliseconds 300
-        Wait-CenmPageIdle -SessionId $SessionId
+    $refreshState = Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{script=$refresh;args=@($RowId)}
+    if ($refreshState.refreshed) {
+        if (-not $refreshState.requestObserved) { Start-Sleep -Milliseconds 300 }
+        Wait-CenmPageIdle -SessionId $SessionId -ConfirmedSigningRefresh:([bool]$refreshState.requestObserved)
     } else {
         Select-CenmDossierRow -SessionId $SessionId -RowId $RowId -ForceReload
     }
-    Click-CenmNotarizationTab -SessionId $SessionId -QuickIfActive
+    Click-CenmNotarizationTab -SessionId $SessionId -QuickIfActive -PageAlreadyIdle:([bool]$refreshState.requestObserved)
 }
 
 function Invoke-CenmAuditTokenSignAttempt {
@@ -473,6 +489,7 @@ function Invoke-CenmAuditTokenSignAttempt {
     $pinTask = $null
     $submitted = $false
     $outcome = 'SIGN_NOT_STARTED'
+    $timer = [Diagnostics.Stopwatch]::StartNew()
     try {
         Assert-CenmNotCancelled
         $target = Get-CenmAuditAttachmentControl -SessionId $SessionId -RowId $RowId -Attachment $Attachment -Action PrepareToken -ExpectedNumber $ExpectedNumber
@@ -540,11 +557,19 @@ function Invoke-CenmAuditTokenSignAttempt {
             if ((Test-CenmVerificationConnectionError $_) -or $_.ErrorDetails.Message -notmatch 'unexpected alert open') { throw }
         }
         $deadline = [datetime]::UtcNow.AddSeconds(90)
+        $quickPollUntil = [datetime]::UtcNow.AddSeconds(3)
         $requestedAttention = $false
         do {
             Assert-CenmNotCancelled
             try {
                 $notice = Invoke-WebDriver GET "/session/$SessionId/alert/text"
+                if (Test-CenmAuditTokenPermissionNotice $notice) { throw "CENM_TOKEN_PERMISSION: $notice" }
+                if (Test-CenmRecoverableConnectionText -Text $notice) { throw "CENM_RELOGIN_REQUIRED: $notice" }
+                if (([string]$notice).Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', '' -match '^\s*Ky so that bai,\s*Kiem tra lai Thu muc YTS Log trong Roaming\s*-\s*Error\s*:\s*\d+\s*$') {
+                    Write-CenmAuditProgress ERROR "Tệp $($Attachment.name) | $notice"
+                    $null = Invoke-WebDriver POST "/session/$SessionId/alert/accept" @{}
+                    break
+                }
                 if (-not (Close-CenmAuditSigningSuccessNotice -SessionId $SessionId -Text $notice)) {
                     if (-not $requestedAttention) {
                         Write-CenmAuditProgress ATTENTION 'CENM đang hiện thông báo ký. Hãy kiểm tra thông báo trong Chrome.'
@@ -564,11 +589,16 @@ function Invoke-CenmAuditTokenSignAttempt {
                 $saved = Get-CenmAuditAttachmentControl -SessionId $SessionId -RowId $RowId -Attachment $Attachment -Action TokenState -ExpectedNumber $ExpectedNumber
                 if ($saved.state -eq 'SIGNED') { $outcome = 'SIGNED'; break }
             }
-            Start-Sleep -Milliseconds 450
+            $pollMilliseconds = if ([datetime]::UtcNow -lt $quickPollUntil) { 200 } else { 450 }
+            Start-Sleep -Milliseconds $pollMilliseconds
         } while ([datetime]::UtcNow -lt $deadline)
         if ($outcome -ne 'SIGNED') { $outcome = 'SIGN_UNCONFIRMED' }
     } catch {
         if (-not $submitted -and (Test-CenmCancelledRecord $_)) { throw }
+        if (Test-CenmAuditTokenPermissionNotice (Get-CenmErrorText $_)) {
+            $outcome = 'TOKEN_PERMISSION_DENIED'
+            throw
+        }
         $outcome = if ($submitted) { 'SIGN_UNCONFIRMED' } else { 'SIGN_NOT_STARTED' }
         if (Test-CenmVerificationConnectionError $_) {
             Write-CenmAuditProgress EVENT "Mất kết nối khi ký tệp $($Attachment.name). Audit sẽ quay lại hồ sơ này sau khi kết nối."
@@ -589,7 +619,7 @@ function Invoke-CenmAuditTokenSignAttempt {
             } elseif ($watcher.HadErrors -or ($State.PinAttempted -and -not $State.PinSubmitted)) {
                 Write-CenmAuditProgress EVENT 'Đã nhận diện hoặc kiểm tra hộp thoại Viettel, nhưng chưa điền được PIN tự động.'
             } elseif ($State.PinSubmitted) {
-                Write-CenmAuditProgress EVENT 'Đã gửi PIN vào hộp thoại Viettel.'
+                Write-CenmAuditProgress STATUS 'Đã gửi PIN vào hộp thoại Viettel.'
             } elseif ($submitted -and $outcome -eq 'SIGN_UNCONFIRMED' -and $State.PinStage -eq 'DIALOG_ALREADY_OPEN') {
                 Write-CenmAuditProgress EVENT 'Hộp PIN Viettel đã mở từ trước. Khi lần ký đang chờ, bấm Điền PIN để dùng PIN đã lưu.'
             } elseif ($submitted -and $outcome -eq 'SIGN_UNCONFIRMED') {
@@ -599,6 +629,7 @@ function Invoke-CenmAuditTokenSignAttempt {
         if ($State.PinAttempted) { $Attempt.PinAttempted = $true }
         if ($watcher) { $watcher.Dispose() }
         if ($signal) { $signal.Dispose() }
+        if ($submitted) { Write-CenmLog 'AUDIT_TOKEN_TIMING' @{ Result=$outcome; ElapsedMs=$timer.ElapsedMilliseconds } }
     }
     return $outcome
 }

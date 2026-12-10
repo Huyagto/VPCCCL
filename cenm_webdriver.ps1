@@ -86,6 +86,8 @@ $driverProcess = $null
 $sessionId = $null
 $accountSessionMutex = $null
 $accountSessionMutexOwned = $false
+$auditYearLocks = [Collections.Generic.List[Threading.Mutex]]::new()
+$auditSigningLease = $null
 $auditDownloadDirectory = $null
 
 function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null, [switch]$SkipAlertPreflight) {
@@ -107,6 +109,7 @@ function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null, [switch
             throw "CENM_RELOGIN_REQUIRED: $notice"
         }
         if ($Audit -and $notice) {
+            if (Test-CenmAuditTokenPermissionNotice $notice) { throw "CENM_TOKEN_PERMISSION: $notice" }
             $null = Close-CenmAuditSigningSuccessNotice -SessionId $activeId -Text $notice -IgnoreAttempt:($Path -like '*/element/*/click')
         }
     }
@@ -135,6 +138,7 @@ function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null, [switch
                 $notice = $null
                 try { $notice = Invoke-WebDriver GET "/session/$activeId/alert/text" }
                 catch { if ($_.ErrorDetails.Message -notmatch 'no such alert') { throw } }
+                if ($notice -and (Test-CenmAuditTokenPermissionNotice $notice)) { throw "CENM_TOKEN_PERMISSION: $notice" }
                 if ($notice -and (Close-CenmAuditSigningSuccessNotice -SessionId $activeId -Text $notice)) {
                     # Audit scripts select or read data. Signing uses a separate element click, which is never replayed.
                     if ($Method -eq 'GET' -or $Path -like '*/execute/sync' -or $Path -like '*/url') {
@@ -218,6 +222,7 @@ function Reset-CenmAuditDownloadSession {
 
 function Invoke-CenmLogout {
     param([string]$SessionId,[switch]$Quiet)
+    if ($Audit -and $env:CENM_PARALLEL_SIGNING -eq '1') { return $false }
     if(-not $Quiet){Assert-CenmNotCancelled}
     if(-not $Quiet){Set-CenmClientStatus 'Lỗi đường truyền. Đang đăng xuất CENM để tạo lại kết nối...' $script:CenmActiveBoxIndex}
     try {
@@ -316,6 +321,37 @@ return {clicked:false,opened:false,description:''};
 
 function Open-CenmAuthenticatedPage {
     param([string]$SessionId,[switch]$ForceFreshLogin)
+    if (-not ($Audit -and $env:CENM_PARALLEL_SIGNING -eq '1')) {
+        Open-CenmAuthenticatedPageCore @PSBoundParameters
+        return
+    }
+    Write-CenmAuditProgress STATUS 'Đang chờ đến lượt đăng nhập CENM…'
+    $loginLock = [Threading.Mutex]::new($false, ('Local\CENMAudit-Login-' + $accountKey))
+    $ownsLogin = $false
+    try {
+        while (-not $ownsLogin) {
+            Assert-CenmNotCancelled
+            try { $ownsLogin = $loginLock.WaitOne(500) } catch [Threading.AbandonedMutexException] { $ownsLogin = $true }
+        }
+        Write-CenmAuditProgress STATUS 'Đang đăng nhập CENM…'
+        for ($attempt = 1; $attempt -le 2; $attempt++) {
+            try {
+                Open-CenmAuthenticatedPageCore @PSBoundParameters
+                return
+            } catch {
+                if ($attempt -eq 2 -or $_.Exception.Message -notmatch '^CENM_RELOGIN_REQUIRED:') { throw }
+                Write-CenmAuditProgress STATUS 'Mất kết nối khi đăng nhập. Đang thử lại…'
+                Start-Sleep -Seconds 2
+            }
+        }
+    } finally {
+        if ($ownsLogin) { $loginLock.ReleaseMutex() }
+        $loginLock.Dispose()
+    }
+}
+
+function Open-CenmAuthenticatedPageCore {
+    param([string]$SessionId,[switch]$ForceFreshLogin)
     Assert-CenmNotCancelled
     if($ForceFreshLogin){
         # Cookie deletion on about:blank does not clear the CENM origin.
@@ -379,6 +415,7 @@ return {ready:true,button};
     $nextStatus = Get-Date
     $clicked = $false
     $loginWaitStarted = Get-Date
+    $loginGrace = if ($env:CENM_PARALLEL_SIGNING -eq '1') { 15 } else { 5 }
     while ((Get-Date) -lt $deadline) {
         Assert-CenmNotCancelled
         try {
@@ -392,7 +429,7 @@ return {ready:true,button};
             if ($_.ErrorDetails.Message -notmatch 'no such alert') { throw }
         }
         $currentUrl = Invoke-WebDriver GET "/session/$sessionId/url"
-        if ($currentUrl -match '^https://hcm\.cenm\.vn/login\.aspx' -and ($CredentialPath -or $AuditCredential) -and ((Get-Date) - $loginWaitStarted).TotalSeconds -ge 5) {
+        if ($currentUrl -match '^https://hcm\.cenm\.vn/login\.aspx' -and ($CredentialPath -or $AuditCredential) -and ((Get-Date) - $loginWaitStarted).TotalSeconds -ge $loginGrace) {
             if ($AuditCredential) { throw 'CENM chua dang nhap thanh cong. Hay kiem tra tai khoan va mat khau.' }
             throw 'CENM_RELOGIN_REQUIRED: Chua dang nhap hoac phien dang nhap da het han.'
         }
@@ -429,13 +466,37 @@ try {
         $lockCredential=if($AuditCredential){$AuditCredential}else{Import-Clixml -LiteralPath $CredentialPath}
         $sha=[Security.Cryptography.SHA256]::Create()
         try{$accountKey=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($lockCredential.UserName.Trim().ToLowerInvariant()))).Replace('-','').Substring(0,32)}finally{$sha.Dispose();$lockCredential=$null}
-        $accountSessionMutex=[Threading.Mutex]::new($false,('Local\CENMScan-Account-'+$accountKey))
-        Set-CenmClientStatus 'Đang chờ phiên tài khoản CENM được giải phóng...' $script:CenmActiveBoxIndex
-        while(-not $accountSessionMutexOwned){
-            Assert-CenmNotCancelled
-            try{$accountSessionMutexOwned=$accountSessionMutex.WaitOne(500)}catch [Threading.AbandonedMutexException]{$accountSessionMutexOwned=$true}
+        if ($Audit -and $Audit.SignWithToken) {
+            $leaseRoot = Join-Path $env:LOCALAPPDATA 'CENMAudit'
+            $null = [IO.Directory]::CreateDirectory($leaseRoot)
+            $share = if ($env:CENM_PARALLEL_SIGNING -eq '1') { [IO.FileShare]::ReadWrite } else { [IO.FileShare]::None }
+            try {
+                $auditSigningLease = [IO.File]::Open((Join-Path $leaseRoot 'signing-mode.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, $share)
+            } catch [IO.IOException] {
+                throw 'Một lượt ký khác đang dùng Token. Hãy đợi lượt đó kết thúc trước khi đổi chế độ ký.'
+            }
+            $firstMonth = if ($Audit.FirstMonth) { $Audit.FirstMonth } else { 1 }
+            $lastMonth = if ($Audit.LastMonth) { $Audit.LastMonth } else { 12 }
+            for ($monthIndex = 12 * $Audit.FromYear + $firstMonth - 1; $monthIndex -le 12 * $Audit.ToYear + $lastMonth - 1; $monthIndex++) {
+                $yearLock = [Threading.Mutex]::new($false, "Local\CENMAudit-Signing-Month-$monthIndex")
+                $owned = $false
+                try { $owned = $yearLock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $owned = $true }
+                if (-not $owned) {
+                    $yearLock.Dispose()
+                    throw ('Audit đang ký hồ sơ tháng {0:D2}/{1} trong một phiên khác.' -f (($monthIndex % 12) + 1), [math]::Floor($monthIndex / 12))
+                }
+                $auditYearLocks.Add($yearLock)
+            }
         }
-        Write-CenmLog 'ACCOUNT_SESSION_LOCK_ACQUIRED' @{Key=$accountKey}
+        if (-not ($Audit -and $env:CENM_PARALLEL_SIGNING -eq '1')) {
+            $accountSessionMutex=[Threading.Mutex]::new($false,('Local\CENMScan-Account-'+$accountKey))
+            Set-CenmClientStatus 'Đang chờ phiên tài khoản CENM được giải phóng...' $script:CenmActiveBoxIndex
+            while(-not $accountSessionMutexOwned){
+                Assert-CenmNotCancelled
+                try{$accountSessionMutexOwned=$accountSessionMutex.WaitOne(500)}catch [Threading.AbandonedMutexException]{$accountSessionMutexOwned=$true}
+            }
+            Write-CenmLog 'ACCOUNT_SESSION_LOCK_ACQUIRED' @{Key=$accountKey}
+        }
     }
     $driverProcess = Start-Process -FilePath $driverPath -ArgumentList "--port=$port" -WindowStyle Hidden -PassThru
     $ready = $false
@@ -526,6 +587,11 @@ try {
             Remove-Item -LiteralPath $auditDownloadDirectory -ErrorAction Continue
         }
     }
+    foreach ($yearLock in $auditYearLocks) {
+        $yearLock.ReleaseMutex()
+        $yearLock.Dispose()
+    }
+    if ($auditSigningLease) { $auditSigningLease.Dispose() }
     if($accountSessionMutex){
         if($accountSessionMutexOwned){try{$accountSessionMutex.ReleaseMutex();Write-CenmLog 'ACCOUNT_SESSION_LOCK_RELEASED'}catch{}}
         $accountSessionMutex.Dispose()

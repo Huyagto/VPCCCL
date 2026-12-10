@@ -21,7 +21,11 @@
 
 ## Kiểm tra hồ sơ với CENMAudit
 
-Mở ứng dụng riêng `dist/CENMAudit-v1.3.36.exe` trên Windows. Báo cáo mặc định lưu tại `E:\CENMAudit\BaoCao`, với tên mới cho mỗi lượt. Nếu ổ E không dùng được, ứng dụng dùng thư mục Documents. Nhập tài khoản và mật khẩu CENM, chọn **Từ năm**, **Đến năm** rồi chọn **Chỉ ký Token (TC)** để ký hoặc **Đối chiếu PDF** để kiểm tra nội dung.
+Mở ứng dụng riêng `dist/CENMAudit-v1.3.53.exe` trên Windows. Báo cáo mặc định lưu tại `E:\CENMAudit\BaoCao`, với tên mới cho mỗi lượt. Nếu ổ E không dùng được, ứng dụng dùng thư mục Documents. Nhập tài khoản và mật khẩu CENM, chọn **Từ năm**, **Đến năm** rồi chọn **Chỉ ký Token (TC)** để ký hoặc **Đối chiếu PDF** để kiểm tra nội dung.
+
+Khi chọn **Chỉ ký Token (TC)**, đặt **Phần ký** từ 1 đến 12, mặc định 12. Với 12 phần, mỗi phần xử lý một tháng. Audit chạy lần lượt, mỗi lúc một Chrome, rồi gộp kết quả thành một CSV. Chrome mặc định ẩn khi chạy theo từng phần. Dùng nút Xem để mở kết quả và Chrome của tháng đó, rồi bấm Ẩn để thu gọn. Audit có thể nhập PIN đã cung cấp khi xác định được hộp thoại Viettel.
+
+Sau khi lượt chạy kết thúc, bấm **Xem** ở dòng tháng bị lỗi rồi chọn **Chạy lại phần này**. Audit dùng một Chrome để quét lại đúng kỳ, bỏ qua hồ sơ đã xác nhận đủ chữ ký trong lịch sử và lưu CSV mới. Nếu CENM từ chối serial hoặc vai trò, kiểm tra Token và quyền ký đã đăng ký trước khi chạy lại.
 
 Trong lượt **Chỉ ký Token (TC)**, hồ sơ đã xác nhận đủ chữ ký được ghi nhớ theo tài khoản và ID hồ sơ. Lượt sau có thể bỏ qua mở hồ sơ đó ngay từ danh sách và ghi `Source=SIGNED_CACHE` trong báo cáo. Nếu hồ sơ đã thay tệp hoặc bổ sung tệp mới, chọn hồ sơ trong **Lịch sử kiểm tra** và chạy lại để kiểm tra trạng thái trên CENM.
 
