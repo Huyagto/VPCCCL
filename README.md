@@ -1,4 +1,4 @@
-# VPCCCL - CENM Scan
+﻿# VPCCCL - CENM Scan
 
 Ứng dụng Windows chọn nhiều thùng hồ sơ và upload PDF lên CENM theo Số CC.
 
@@ -21,7 +21,7 @@
 
 ## Kiểm tra hồ sơ với CENMAudit
 
-Mở ứng dụng riêng `dist/CENMAudit-v1.3.57.exe` trên Windows. Báo cáo và lịch sử mặc định lưu tại `CENMAudit\BaoCao` cạnh thư mục `dist` (hiện tại là `Z:\VPCCCL\CENMAudit\BaoCao`), với tên mới cho mỗi lượt. Kết quả đối chiếu PDF và hồ sơ đã ký được ghi nhớ trong `CENMAudit\checks-*.jsonl` theo tài khoản. Nhập tài khoản và mật khẩu CENM, chọn **Từ năm**, **Đến năm** rồi chọn **Chỉ ký Token (TC)** để ký hoặc **Đối chiếu PDF** để kiểm tra nội dung.
+Mở ứng dụng riêng `dist/CENMAudit-v1.4.1.exe` trên Windows. Báo cáo và lịch sử mặc định lưu tại `CENMAudit\BaoCao` cạnh thư mục `dist` (hiện tại là `Z:\VPCCCL\CENMAudit\BaoCao`), với tên mới cho mỗi lượt. Kết quả đối chiếu PDF và hồ sơ đã ký được ghi nhớ trong `CENMAudit\checks-*.jsonl` theo tài khoản. Nhập tài khoản và mật khẩu CENM, chọn **Từ năm**, **Đến năm** rồi chọn **Chỉ ký Token (TC)** để ký hoặc **Đối chiếu PDF** để kiểm tra nội dung.
 
 Bản app này có sẵn báo cáo `CENMAudit-20261208-125629.csv` gồm 79 hồ sơ. Khi mở lần đầu, app đưa báo cáo vào thư mục lịch sử; mở **Lịch sử kiểm tra** để xem, lọc và chọn hồ sơ chạy lại. **Nhập CSV vào lịch sử…** kiểm tra và chép CSV cũ vào cùng thư mục, giữ lại khi đóng/mở app và khi tệp nguồn chuyển chỗ. Nhập lại cùng nội dung không tạo bản trùng; báo cáo trùng tên nhưng khác nội dung được lưu với tên mới. Danh sách giữ toàn bộ báo cáo đã lưu và tải thêm khi cần.
 
@@ -95,11 +95,11 @@ Không lưu mật khẩu trong lịch sử; tùy chọn ghi nhớ đăng nhập 
 
 ## Bỏ qua PDF đã lưu và kiểm tra hồ sơ đã ký
 
-Scan **1.1.45** đối chiếu tên PDF, loại văn bản và dấu hiệu đã lưu trên CENM trước khi gửi. PDF hợp lệ đã có được bỏ qua; nhóm `_1`, `_2` đầy đủ cũng được nhận diện. Nếu đã có tệp nhưng chưa xác minh đúng, app báo kiểm tra và không xóa, không tải lại hay ghi đè tệp cũ. Nếu CENM báo trùng sau bước đối chiếu, app vẫn chọn **Không đồng ý** và xác minh lại.
+Scan **1.1.46** đối chiếu tên PDF, loại văn bản và dấu hiệu đã lưu trên CENM trước khi gửi. PDF hợp lệ đã có được bỏ qua; nhóm `_1`, `_2` đầy đủ cũng được nhận diện. Nếu đã có tệp nhưng chưa xác minh đúng, app báo kiểm tra và không xóa, không tải lại hay ghi đè tệp cũ. Nếu CENM báo trùng sau bước đối chiếu, app vẫn chọn **Không đồng ý** và xác minh lại.
 
 Lỗi `Replace` khi lưu lịch sử không phải thao tác thay PDF trên CENM. Lịch sử mới được ghi thành snapshot riêng rồi mới công bố; không cần thay thế hoặc xóa file lịch sử đang bị khóa. App chỉ hiển thị bản cập nhật hợp lệ mới nhất của mỗi lượt, kể cả khi file cũ chưa dọn được. Khi sao lưu/di chuyển, giữ nguyên toàn bộ thư mục lịch sử.
 
-Audit **1.3.57** tối ưu **Chỉ ký Token (TC)** cho hồ sơ đã ký: đọc các dấu TC trong một lượt từ bảng tệp, bỏ qua thao tác chọn/ký lại từng tệp đã được xác nhận. Hồ sơ đã lưu đủ chữ ký theo đúng tài khoản được bỏ qua ngay từ danh sách ở lượt sau. Lần đọc hồ sơ mới tránh ép tải lại lần hai khi đã theo dõi được yêu cầu tải đúng dòng và trang đã ổn định; thiếu bằng chứng sẽ dùng cách kiểm tra đầy đủ. Chọn chạy lại từ lịch sử khi tệp trên CENM đã thay đổi. `SIGNED_GRID` và `SIGNED_CACHE` trong `AttachmentChecks.Source` cho biết nguồn xác nhận; `AUDIT_DOSSIER_TIMING` trong log ghi thời gian xử lý.
+Audit **1.4.1** tối ưu **Chỉ ký Token (TC)** cho hồ sơ đã ký: đọc các dấu TC trong một lượt từ bảng tệp, bỏ qua thao tác chọn/ký lại từng tệp đã được xác nhận. Hồ sơ đã lưu đủ chữ ký theo đúng tài khoản được bỏ qua ngay từ danh sách ở lượt sau. Lần đọc hồ sơ mới tránh ép tải lại lần hai khi đã theo dõi được yêu cầu tải đúng dòng và trang đã ổn định; thiếu bằng chứng sẽ dùng cách kiểm tra đầy đủ. Chọn chạy lại từ lịch sử khi tệp trên CENM đã thay đổi. `SIGNED_GRID` và `SIGNED_CACHE` trong `AttachmentChecks.Source` cho biết nguồn xác nhận; `AUDIT_DOSSIER_TIMING` trong log ghi thời gian xử lý.
 
 ## Danh sách dài và tải thêm
 
@@ -125,11 +125,11 @@ Tài khoản và PIN vẫn mã hóa bằng Windows. Khi đổi máy hoặc tài 
 
 `powershell -ExecutionPolicy Bypass -File release/build.ps1`
 
-Version hiện tại: **1.1.45**, sửa trực tiếp trên mã nguồn khớp EXE **v1.1.2**.
+Version hiện tại: **1.1.46**, sửa trực tiếp trên mã nguồn khớp EXE **v1.1.2**.
 Giữ giao diện, Chrome chạy ẩn, nút Xem Chrome / Ẩn Chrome và lịch sử của bản đó.
 Không thêm bước OCR/review nội dung PDF; vẫn đối chiếu Số CC và xác nhận file đã lưu trên CENM như v1.1.2.
 Sửa file `VERSION` theo dạng `major.minor.patch`
-khi phát hành. Build tự đặt tên `CENMScan-v1.1.45.exe` và đồng bộ version
+khi phát hành. Build tự đặt tên `CENMScan-v1.1.46.exe` và đồng bộ version
 trong thuộc tính EXE, tiêu đề client và file SHA256 đi kèm.
 
 Các kiểm tra ở thư mục `tests` dùng dữ liệu mô phỏng, không upload lên CENM thật.
@@ -161,3 +161,7 @@ Từ v1.1.39, mỗi PDF được xác minh Số CC, tên/nhóm phần tách, lo�
 Kiểm tra thùng còn sót đối chiếu tên thư mục THÙNG đầy đủ với mọi lượt Hoàn thành trong lịch sử, không phụ thuộc đường dẫn hay thời gian sao chép. Cùng tên đã hoàn thành ở thư mục khác được bỏ qua; thùng đang chạy/chờ cùng tên ở thư mục khác cũng không bị báo còn sót. Vẫn phân biệt số thùng giống nhau nhưng năm/khoảng ngày khác nhau.
 
 Nhiều dòng hồ sơ cùng Số CC được xử lý bằng cùng PDF tương ứng, mỗi dòng kiểm tra file đã có và xác minh riêng. Bộ đếm tính theo PDF duy nhất; không sửa Số CC trên CENM và không gửi lại file đã tồn tại trên từng dòng.
+
+Bản **CENMAudit 1.4.1** gộp Audit và ký nhiều Chrome trong cùng cửa sổ. **Tiếp tục lượt đang dở** giữ kết quả từng hồ sơ, vị trí trang và tháng đã hoàn tất trong `CENMAudit/progress`, tách theo tài khoản, chế độ và phạm vi. Tháng hoàn tất được lấy lại kết quả mà không mở Chrome để quét lại. Thẻ ký nhiều Chrome dùng chung phiên Audit hoặc mở phiên chờ từ thông tin đăng nhập ở thẻ Audit; các lượt ký dùng chung khóa USB Token. Xem [hướng dẫn bản gộp](dist/HUONG-DAN-CENM-1.4.1.txt).
+
+Scan **1.1.46** cập nhật trạng thái bằng các bản ghi riêng, tránh lỗi ghi đè file trạng thái trên ổ chia sẻ. Thư mục phát hành chỉ giữ Scan 1.1.46 và Audit 1.4.1; dữ liệu chạy, thông tin đăng nhập, tiến độ cá nhân và bản lưu trữ cũ được bỏ qua bởi Git.

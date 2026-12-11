@@ -722,7 +722,7 @@ function Invoke-CenmAuditDossier {
         if ($tokenPermissionError) { $Result.Error = ConvertTo-CenmAuditCell $tokenPermissionError }
         if ($Totals) {
             $Totals.AlreadySigned += @($checks | Where-Object SignatureStatus -EQ 'ALREADY_SIGNED').Count
-            if ($Token -and ($env:CENM_PARALLEL_SIGNING -eq '1' -or $env:CENM_AUDIT_SESSION_PROGRESS -eq '1')) {
+            if ($Token) {
                 $Totals.SignedFiles += @($checks | Where-Object SignatureStatus -EQ 'SIGNED').Count
                 $Totals.FailedFiles += @($checks | Where-Object SignatureStatus -NotIn @('SIGNED','ALREADY_SIGNED')).Count
             }
@@ -743,14 +743,18 @@ function Invoke-CenmAuditDossier {
 function Invoke-CenmAudit {
     param([string]$SessionId, [int]$FromYear, [int]$ToYear, [string]$ReportPath, [string]$DownloadDirectory,
         [switch]$SignWithToken,[Security.SecureString]$TokenPin,[object[]]$RetryDossiers,[string]$CheckCachePath,[switch]$SignOnly,
-        [int]$FirstMonth=1,[int]$LastMonth=12)
+        [int]$FirstMonth=1,[int]$LastMonth=12,[switch]$Resume,[switch]$ImportLegacy)
+    if($Resume){. (Join-Path $PSScriptRoot 'cenm_audit_resume.ps1')}
     if (-not $SignOnly) { Initialize-CenmAuditOcr }
     $cache = Open-CenmAuditCheckCache $CheckCachePath
-    $stream = [IO.File]::Open($ReportPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+    if($Resume -and $ImportLegacy -and $SignOnly -and $FromYear -eq $ToYear){Import-CenmAuditLegacyResume $ReportPath $CheckCachePath $FromYear $FirstMonth $LastMonth}
+    $existing=$Resume -and [IO.File]::Exists($ReportPath) -and (Get-Item -LiteralPath $ReportPath).Length -gt 0
+    $fileMode=if($Resume -and [IO.File]::Exists($ReportPath)){[IO.FileMode]::Append}else{[IO.FileMode]::CreateNew}
+    $stream = [IO.File]::Open($ReportPath, $fileMode, [IO.FileAccess]::Write, [IO.FileShare]::Read)
     try {
         $writer = [IO.StreamWriter]::new($stream, [Text.UTF8Encoding]::new($true))
         $writer.AutoFlush = $true
-        $writer.WriteLine('"Year","Period","Page","DossierId","DossierNumber","NotaryNumber","UploadStatus","ContentStatus","SignatureStatus","AttachmentNames","AttachmentChecks","Error","DossierDate"')
+        if(-not $existing){$writer.WriteLine('"Year","Period","Page","DossierId","DossierNumber","NotaryNumber","UploadStatus","ContentStatus","SignatureStatus","AttachmentNames","AttachmentChecks","Error","DossierDate"')}
         Write-CenmAuditProgress EVENT "Phạm vi $FromYear–$ToYear | Báo cáo: $ReportPath"
         $seen = [Collections.Generic.HashSet[string]]::new()
         $retryByPeriod = @{}
@@ -771,6 +775,20 @@ function Invoke-CenmAudit {
             [hashtable]::Synchronized(@{ Pin=$TokenPin; PinAttempted=$false; PinSubmitted=$false; Armed=$false; Results=@{}; Pending=@{} })
         }
         $totals = @{ MATCH = 0; MISMATCH = 0; NO_FILE = 0; SKIPPED_SIGNED = 0; REVIEW_DEFERRED = 0; REVIEW = 0; PeriodErrors = 0; RetryPending = 0; AlreadySigned = 0; SignedDossierSkips = 0; SignedFiles = 0; FailedFiles = 0 }
+        $resumeRows=@()
+        if($Resume -and $existing){
+            $resumeRows=@(Get-CenmAuditResumeRows $ReportPath ([bool]$SignOnly)|Group-Object DossierId|ForEach-Object {$_.Group[-1]})
+            foreach($old in $resumeRows){
+                $null=$seen.Add([string]$old.DossierId)
+                if($totals.ContainsKey([string]$old.ContentStatus)){$totals[[string]$old.ContentStatus]++}
+                try{foreach($check in @($old.AttachmentChecks|ConvertFrom-Json|ForEach-Object {$_})){if($check.SignatureStatus -eq 'ALREADY_SIGNED'){$totals.AlreadySigned++}elseif($check.SignatureStatus -eq 'SIGNED'){$totals.SignedFiles++}}}catch{}
+            }
+            Write-CenmAuditProgress EVENT "Tiếp tục với $($seen.Count) hồ sơ đã lưu; không mở lại các hồ sơ này."
+        }
+        $resumeScope="$FromYear|$ToYear|$FirstMonth|$LastMonth|$([bool]$SignOnly)"
+        $savedResume=if($Resume){Read-CenmStatusSnapshot ($ReportPath+'.progress')}
+        $script:CenmResumeCompletedPeriods=@{}
+        if($savedResume -and $savedResume.Scope -eq $resumeScope -and $savedResume.CompletedPeriods){foreach($property in $savedResume.CompletedPeriods.PSObject.Properties){if($property.Value){$script:CenmResumeCompletedPeriods[$property.Name]=$true}}}
         $showMeter = $env:CENM_PARALLEL_SIGNING -eq '1' -or $env:CENM_AUDIT_SESSION_PROGRESS -eq '1'
         for ($year = $FromYear; $year -le $ToYear; $year++) {
             $startMonth = if ($year -eq $FromYear) { $FirstMonth } else { 1 }
@@ -781,6 +799,7 @@ function Invoke-CenmAudit {
             Write-CenmAuditProgress EVENT "Bắt đầu năm $year ($($year-$FromYear+1)/$($ToYear-$FromYear+1))."
             foreach ($period in $periods) {
                 Assert-CenmNotCancelled
+                if($Resume -and $script:CenmResumeCompletedPeriods.ContainsKey([string]$period)){Write-CenmAuditProgress EVENT "Kỳ $period đã hoàn tất; tiếp tục kỳ còn lại.";continue}
                 $targets = $retryByPeriod[$period]
                 $position = if ($period -eq "$year") {
                     @{ DateFrom = ('01/{0:D2}/{1}' -f $startMonth,$year)
@@ -790,8 +809,10 @@ function Invoke-CenmAudit {
                 $rangeLabel = if ($period -eq "$year" -and ($startMonth -ne 1 -or $endMonth -ne 12)) { "$($position.DateFrom)–$($position.DateTo)" }
                     elseif ($period -eq "$year") { "Năm $year" } else { "Tháng $period" }
                 $periodProgress = @{ Count = 0 }
-                $checkpoint = @{ Page = 1; Total = 0; Rows = '' }
+                $checkpoint = @{ Page = 1; Total = 0; Rows = ''; Period=$period }
+                if($savedResume -and $savedResume.Scope -eq $resumeScope -and $savedResume.Period -eq $period){$checkpoint=@{Page=[int]$savedResume.Page;Total=[int]$savedResume.Total;Rows=[string]$savedResume.Rows;Period=$period}}
                 $periodError = ''
+                $failedBefore=$totals.FailedFiles;$reviewBefore=$totals.REVIEW
                 Write-CenmAuditProgress EVENT "Đang tải danh sách $($position.DateFrom)–$($position.DateTo)…"
                 try {
                     $null = Invoke-CenmReadWithRecovery -SessionId $SessionId -Number $period -GetProgress { $periodProgress.Count } -Operation {
@@ -803,9 +824,10 @@ function Invoke-CenmAudit {
                         $pageCount = [int]$state.total
                         if ($pageCount -lt 1 -and @($state.rows).Count -eq 0) { return }
                         $firstPage = 1
-                        if ($checkpoint.Page -gt 1 -and $checkpoint.Total -eq $pageCount) {
-                            $state = Set-CenmListPage -SessionId $SessionId -Page $checkpoint.Page
-                            if (($state.rows.id -join ',') -eq $checkpoint.Rows) {
+                        if ($checkpoint.Page -gt 1 -and ($checkpoint.Total -eq $pageCount -or ($Resume -and $savedResume.Imported -and $checkpoint.Total -eq 0))) {
+                            $state = if($Resume){Set-CenmAuditResumePage -SessionId $SessionId -Page $checkpoint.Page -ExpectedRows $checkpoint.Rows -AllowPrefix:([bool]$savedResume.Imported)}else{Set-CenmListPage -SessionId $SessionId -Page $checkpoint.Page}
+                            $actualRows=$state.rows.id -join ','
+                            if ($state.page -eq $checkpoint.Page -and ($actualRows -eq $checkpoint.Rows -or ($savedResume.Imported -and $checkpoint.Rows -and $actualRows.StartsWith($checkpoint.Rows+',')))) {
                                 $firstPage = $checkpoint.Page
                                 Write-CenmAuditProgress STATUS "$rangeLabel | Tiếp tục từ trang $firstPage/$pageCount"
                             } else {
@@ -847,6 +869,7 @@ function Invoke-CenmAudit {
                                 $periodProgress.Count++
                                 $key = if ($result.ContentStatus -in 'MATCH','MISMATCH','NO_FILE','SKIPPED_SIGNED','REVIEW_DEFERRED') { $result.ContentStatus } else { 'REVIEW' }
                                 $totals[$key]++
+                                if($Resume){Save-CenmAuditResume $ReportPath $resumeScope $checkpoint $totals $seen.Count}
                                 if ($showMeter) { Write-CenmAuditProgress METER "$($page-1)|$pageCount|$($seen.Count)|$($totals.SignedFiles)|$($totals.AlreadySigned)|$($totals.FailedFiles)|$($totals.NO_FILE)" }
                                 if ($result.SignatureStatus -eq 'TOKEN_PERMISSION_DENIED') { throw $result.Error }
                             }
@@ -854,6 +877,7 @@ function Invoke-CenmAudit {
                         }
                     }
                     Write-CenmAuditProgress EVENT "$rangeLabel đã xử lý xong | Đã ghi $($periodProgress.Count) hồ sơ."
+                    if($Resume -and $totals.FailedFiles -eq $failedBefore -and $totals.REVIEW -eq $reviewBefore){$script:CenmResumeCompletedPeriods[[string]$period]=$true;Save-CenmAuditResume $ReportPath $resumeScope $checkpoint $totals $seen.Count}
                 } catch {
                     if (Test-CenmCancelledRecord $_) { throw }
                     $totals.PeriodErrors++
@@ -903,6 +927,7 @@ function Invoke-CenmAudit {
         }
         if ($totals.RetryPending) { Write-CenmAuditProgress EVENT "$($totals.RetryPending) hồ sơ đã chọn vẫn chờ chạy lại. Xem các dòng RETRY_PENDING trong CSV." }
         if ($totals.PeriodErrors) { throw "Còn $($totals.PeriodErrors) kỳ chưa kiểm tra hết. Xem các dòng PERIOD_ERROR trong CSV." }
+        if($Resume){Save-CenmAuditResume $ReportPath $resumeScope $checkpoint $totals $seen.Count ($totals.FailedFiles -eq 0 -and $totals.RetryPending -eq 0 -and $totals.REVIEW -eq 0)}
     } finally {
         if ($writer) { $writer.Dispose() }
         $stream.Dispose()

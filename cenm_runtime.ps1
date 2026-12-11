@@ -23,6 +23,44 @@
     Write-CenmLog 'RUN_STARTED' @{ ScriptRoot = $Root; Process = $PID }
 }
 
+function Write-CenmStatusSnapshot {
+    param([Parameter(Mandatory)][string]$Path,[Parameter(Mandatory)][string]$Json)
+    $directory=Split-Path $Path -Parent
+    $null=[IO.Directory]::CreateDirectory($directory)
+    $ticks=[Math]::Max([DateTime]::UtcNow.Ticks,([long]$script:CenmStatusTicks+1))
+    $script:CenmStatusTicks=$ticks
+    $prefix=[IO.Path]::GetFileName($Path)+'.s'
+    $destination=Join-Path $directory ($prefix+$ticks.ToString('D19')+'-'+[guid]::NewGuid().ToString('N')+'.json')
+    $temporary=$destination+'.tmp'
+    try{
+        [IO.File]::WriteAllText($temporary,$Json,[Text.UTF8Encoding]::new($false))
+        [IO.File]::Move($temporary,$destination)
+    }finally{try{if([IO.File]::Exists($temporary)){[IO.File]::Delete($temporary)}}catch{}}
+    try{
+        Get-ChildItem -LiteralPath $directory -Filter ($prefix+'*.json') -File |
+            Where-Object {$_.Name -match ('^'+[regex]::Escape($prefix)+'\d{19}-[a-f0-9]{32}\.json$')} |
+            Sort-Object Name -Descending | Select-Object -Skip 2 | ForEach-Object {try{[IO.File]::Delete($_.FullName)}catch{}}
+    }catch{}
+}
+
+function Read-CenmStatusSnapshot {
+    param([Parameter(Mandatory)][string]$Path)
+    $directory=Split-Path $Path -Parent
+    $prefix=[IO.Path]::GetFileName($Path)+'.s'
+    $paths=@(Get-ChildItem -LiteralPath $directory -Filter ($prefix+'*.json') -File -ErrorAction SilentlyContinue |
+        Where-Object {$_.Name -match ('^'+[regex]::Escape($prefix)+'\d{19}-[a-f0-9]{32}\.json$')} |
+        Sort-Object Name -Descending | Select-Object -ExpandProperty FullName)
+    foreach($candidate in @($paths)+@($Path)){
+        $stream=$null;$reader=$null
+        try{
+            $stream=[IO.File]::Open($candidate,'Open','Read',([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+            $reader=[IO.StreamReader]::new($stream,[Text.Encoding]::UTF8)
+            $value=$reader.ReadToEnd()|ConvertFrom-Json
+            if($value -and $value.State -and $null -ne $value.Message){return $value}
+        }catch{}finally{if($reader){$reader.Dispose()}elseif($stream){$stream.Dispose()}}
+    }
+}
+
 function Get-CenmDataDirectory {
     if (-not [string]::IsNullOrWhiteSpace($env:CENM_DATA_DIR)) { return [IO.Path]::GetFullPath($env:CENM_DATA_DIR) }
     return Join-Path $PSScriptRoot 'CENMScan-backup'

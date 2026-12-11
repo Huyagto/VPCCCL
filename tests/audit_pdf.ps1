@@ -233,8 +233,10 @@ document.getElementById('view').onclick = () => {
     if ($NativeGridMark -and (Invoke-WebDriver POST "/session/$id/execute/sync" @{script='return window.markClicks;';args=@()}) -ne 6) {
         throw 'Column X did not receive one real mouse action per signing attempt'
     }
-    if ((Invoke-WebDriver POST "/session/$id/execute/sync" @{script='return window.verificationReloads;';args=@()}) -ne 3) {
-        throw 'Each successful signature should reload the selected dossier exactly once for verification'
+    # Six public sign calls each re-read the server state after taking the shared
+    # USB Token lock; three successful signatures also re-read for verification.
+    if ((Invoke-WebDriver POST "/session/$id/execute/sync" @{script='return window.verificationReloads;';args=@()}) -ne 9) {
+        throw 'Missing pre-sign freshness check or post-sign verification reload'
     }
     $null = Invoke-WebDriver POST "/session/$id/execute/sync" @{
         script = 'const p=document.createElement("div"); p.id="popup_kyso"; p.style="position:fixed;inset:0"; document.body.appendChild(p);'

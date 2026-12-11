@@ -8,6 +8,10 @@ param(
     [switch]$SignWithToken,
     [switch]$SignOnly,
     [switch]$ParallelSigning,
+    [switch]$Resume,
+    [switch]$ImportLegacy,
+    [string]$ResumeQueuePath,
+    [switch]$SessionHost,
     [ValidateRange(1,12)][int]$FirstMonth = 1,
     [ValidateRange(1,12)][int]$LastMonth = 12,
     [switch]$ControlChromeWindow
@@ -19,9 +23,17 @@ if ($FromYear -gt $ToYear) { throw 'FromYear must be less than or equal to ToYea
 $env:CENM_DATA_DIR = Get-CenmAuditDataDirectory
 if ([string]::IsNullOrWhiteSpace($ReportPath)) { $ReportPath = New-CenmAuditReportPath }
 $report = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReportPath)
-if (Test-Path -LiteralPath $report) { throw "Report already exists: $report" }
+if ((Test-Path -LiteralPath $report) -and -not $Resume) { throw "Report already exists: $report" }
 if ($SignOnly) { $SignWithToken = $true }
 $options = @{ FromYear = $FromYear; ToYear = $ToYear; ReportPath = $report; SignWithToken = [bool]$SignWithToken; SignOnly = [bool]$SignOnly }
+if($Resume){$options.Resume=$true}
+if($ImportLegacy){$options.ImportLegacy=$true}
+if($SessionHost){$options.SessionHost=$true}
+if($ResumeQueuePath){
+ if(-not $Resume -or -not $SignOnly){throw 'Resume queue requires sign-only resume mode.'}
+ $options.QueueParts=@([IO.File]::ReadAllText($ResumeQueuePath)|ConvertFrom-Json|ForEach-Object {$_})
+ if(-not $options.QueueParts.Count -or @($options.QueueParts|Where-Object {$_.Index -notmatch '^\d+$' -or $_.FirstYear -lt 1900 -or $_.LastYear -gt 9999 -or $_.FirstYear -gt $_.LastYear -or $_.FirstMonth -lt 1 -or $_.FirstMonth -gt 12 -or $_.LastMonth -lt 1 -or $_.LastMonth -gt 12 -or -not $_.ReportPath}).Count){throw 'Danh sách tháng không hợp lệ; chưa mở Chrome.'}
+}
 if ($ParallelSigning) {
     if (-not $SignOnly -or $ReadRetrySelectionFromStdin) { throw 'Parallel signing requires a year range in sign-only mode.' }
     $env:CENM_PARALLEL_SIGNING = '1'

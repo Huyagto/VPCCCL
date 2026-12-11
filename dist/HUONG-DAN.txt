@@ -1,6 +1,6 @@
-﻿CENM Scan v1.1.45 - Windows 64-bit
+﻿CENM Scan v1.1.46 - Windows 64-bit
 
-1. Mở CENMScan-v1.1.45.exe, nhập tài khoản và mật khẩu.
+1. Mở CENMScan-v1.1.46.exe, nhập tài khoản và mật khẩu.
 2. Chọn nhiều thùng bằng tên thư mục đầy đủ. Thùng cùng số khác năm có thể nằm chung thư mục scan.
 3. Bấm Bắt đầu hoặc Bắt đầu đã chọn. Các thùng chạy lần lượt theo một phiên tài khoản.
 4. Chọn thư mục ngày bằng nút Đổi thư mục theo dõi để quét tất cả nhóm bên trong. Thùng mới tự xếp hàng sau khi PDF ổn định khoảng 10 giây.
@@ -24,7 +24,7 @@ Kiểm tra thùng còn sót dựa trên tên thùng đầy đủ trong lịch s�
 Nếu nhiều dòng hồ sơ cùng Số CC, app dùng chung PDF khớp số đó và kiểm tra riêng mỗi dòng; không dừng báo trùng số CC và không tăng bộ đếm quá tổng PDF.
 
 DI CHUYỂN SANG THƯ MỤC / MÁY KHÁC
-Scan v1.1.45 và Audit v1.3.57 lưu dữ liệu cạnh dist:
+Scan v1.1.46 và Audit v1.4.1 lưu dữ liệu cạnh dist:
 - CENMScan-backup: lịch sử Scan, tài khoản đã mã hóa, cấu hình, hàng đợi, log, driver, bản mã chạy và temp.
 - CENMAudit: báo cáo, kết quả kiểm tra đã ghi nhớ, tài khoản/PIN đã mã hóa, trạng thái Token, log, driver, worker và temp.
 Đóng app rồi chép cả dist, CENMScan-backup và CENMAudit vào cùng thư mục cha mới. Mở EXE mới trong dist; app tự đi theo vị trí mới.
@@ -36,7 +36,10 @@ DANH SÁCH DÀI
 - Nhấp đúp một hồ sơ Audit để xem đầy đủ tên tệp và lỗi dài.
 - Thùng còn sót Scan tải 50 thùng mỗi lần. Nhật ký phiên ký Audit hiện 100 dòng gần nhất, có nút 100 dòng trước và Mới nhất.
 BỎ QUA TỆP ĐÃ LƯU / HỒ SƠ ĐÃ KÝ
-- Scan v1.1.45: PDF đúng đã có trên CENM thì bỏ qua; không tự xóa hoặc ghi đè tệp cũ. Tệp có sẵn nhưng chưa xác minh được sẽ được báo để kiểm tra.
+- Scan v1.1.46: PDF đúng đã có trên CENM thì bỏ qua; không tự xóa hoặc ghi đè tệp cũ. Tệp có sẵn nhưng chưa xác minh được sẽ được báo để kiểm tra.
 - Lỗi Replace của lịch sử được xử lý bằng bản cập nhật riêng, không thay thế file cũ. Giữ nguyên toàn bộ thư mục history khi sao lưu/di chuyển.
-- Audit v1.3.57: Chỉ ký Token đọc dấu TC của các tệp cùng lúc; tệp đã ký không bị chọn/ký lại. Hồ sơ đã xác nhận trong bộ nhớ của tài khoản được bỏ qua ở lượt sau. Nếu đã đổi tệp trên CENM, chọn chạy lại từ lịch sử để kiểm tra mới.
+- Audit v1.4.1: Chỉ ký Token đọc dấu TC của các tệp cùng lúc; tệp đã ký không bị chọn/ký lại. Hồ sơ đã xác nhận trong bộ nhớ của tài khoản được bỏ qua ở lượt sau. Nếu đã đổi tệp trên CENM, chọn chạy lại từ lịch sử để kiểm tra mới.
 - Dừng và đóng bản ứng dụng cũ trước khi mở EXE mới để dùng các thay đổi này.
+Scan 1.1.46: sửa lỗi Cannot create a file when that file already exists khi cập nhật trạng thái trên ổ chia sẻ. Mở bản mới rồi chọn chạy lại thùng lỗi; file đã lưu đúng trên CENM sẽ được bỏ qua.
+
+Bản gộp Audit + Parallel: CENMAudit-v1.4.1.exe. Có hai thẻ trong cùng cửa sổ, lưu tiến độ theo tài khoản/chế độ/phạm vi. Xem HUONG-DAN-CENM-1.4.1.txt để chuyển từ lượt đang chạy và tiếp tục tháng dở.

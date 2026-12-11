@@ -60,8 +60,7 @@ function Set-CenmClientStatus([string]$Message, [int]$Index = -1, [string]$State
             $errorInfo = New-CenmErrorInfo -Message $Message -BoxName $script:CenmResumeBox.Name -Dossier $script:CenmContext.Number -File $script:CenmContext.File -Stage $script:CenmContext.Stage -LogPath $script:CenmLogPath
         }
         $data = @{ Message = $Message; Index = $Index; State = $State; Uploads = $script:CenmBoxProgress; Browsers = $script:CenmBrowsers; ErrorInfo = $errorInfo; HistoryId=$script:CenmHistoryEntry.Record.Id } | ConvertTo-Json -Depth 6 -Compress
-        [IO.File]::WriteAllText(($StatusPath + '.tmp'), $data, [Text.UTF8Encoding]::new($false))
-        Move-Item -LiteralPath ($StatusPath + '.tmp') -Destination $StatusPath -Force
+        Write-CenmStatusSnapshot -Path $StatusPath -Json $data
     } elseif ($Audit -and $State -eq 'running') {
         Write-CenmAuditProgress STATUS $Message
     }
@@ -117,7 +116,11 @@ function Invoke-WebDriver([string]$Method, [string]$Path, $Body = $null, [switch
             $null = Close-CenmAuditSigningSuccessNotice -SessionId $activeId -Text $notice -IgnoreAttempt:($Path -like '*/element/*/click')
         }
     }
-    $request = @{ Method = $Method; Uri = "$baseUrl$Path"; TimeoutSec = 15 }
+    $requestTimeout=30
+    if($Method -eq 'POST' -and $Path -eq '/session'){$requestTimeout=120}
+    elseif($Path -match '/url$'){$requestTimeout=65}
+    elseif($Method -eq 'DELETE'){$requestTimeout=8}
+    $request = @{ Method = $Method; Uri = "$baseUrl$Path"; TimeoutSec = $requestTimeout }
     if ($null -ne $Body) {
         $request.ContentType = 'application/json; charset=utf-8'
         $request.Body = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 15 -Compress))
@@ -203,6 +206,7 @@ function New-CenmOwnedChrome {
     }
     $script:CenmActiveSessionId = $session.sessionId
     $script:sessionId = $session.sessionId
+    $null=Invoke-WebDriver POST "/session/$($session.sessionId)/timeouts" @{pageLoad=45000;script=20000;implicit=0} -SkipAlertPreflight
     $chromeProcessId = $session.capabilities.'goog:processID'
     if (-not $chromeProcessId) { throw 'ChromeDriver khong cung cap processID de quan ly Chrome.' }
     $instance = Get-Process -Id $chromeProcessId -ErrorAction Stop
@@ -225,6 +229,14 @@ function Reset-CenmAuditDownloadSession {
     }
     New-CenmOwnedChrome
     Open-CenmAuthenticatedPage -SessionId $SessionId
+    Publish-CenmAuditSessionReady -SessionId $script:CenmActiveSessionId
+}
+
+function Publish-CenmAuditSessionReady {
+    param([string]$SessionId)
+    Switch-CenmDossierWindow -SessionId $SessionId
+    Wait-CenmPageIdle -SessionId $SessionId
+    Write-CenmAuditProgress EVENT 'SESSION_READY'
 }
 
 function Invoke-CenmLogout {
@@ -522,7 +534,20 @@ try {
         $null = New-Item -ItemType Directory -Path $auditDownloadDirectory
         New-CenmOwnedChrome
         Open-CenmAuthenticatedPage -SessionId $sessionId
-        Invoke-CenmAudit -SessionId $sessionId -DownloadDirectory $auditDownloadDirectory @Audit
+        Publish-CenmAuditSessionReady -SessionId $sessionId
+        if($Audit.SessionHost){
+            Write-CenmAuditProgress STATUS 'Phiên dùng chung đã sẵn sàng cho phần ký nhiều Chrome.'
+            while($true){Assert-CenmNotCancelled;Start-Sleep -Milliseconds 500}
+        }
+        if($Audit.QueueParts){
+            $queueParts=@($Audit.QueueParts);$Audit.Remove('QueueParts')
+            . (Join-Path $PSScriptRoot 'cenm_audit_resume.ps1')
+            Invoke-CenmAuditQueueParts -SessionId $sessionId -DownloadDirectory $auditDownloadDirectory -Options $Audit -Parts $queueParts
+        }else{Invoke-CenmAudit -SessionId $sessionId -DownloadDirectory $auditDownloadDirectory @Audit}
+        if($env:CENM_SHARED_SESSION_LEASE -and [IO.File]::Exists($env:CENM_SHARED_SESSION_LEASE)){
+            Write-CenmAuditProgress STATUS 'Audit đã xong; đang giữ phiên cho phần ký nhiều Chrome.'
+            while([IO.File]::Exists($env:CENM_SHARED_SESSION_LEASE)){Assert-CenmNotCancelled;Start-Sleep -Milliseconds 500}
+        }
         return
     }
     $script:CenmHistoryEntry = $null

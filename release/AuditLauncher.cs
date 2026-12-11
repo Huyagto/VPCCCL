@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -16,10 +16,10 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("CENMAudit")]
 [assembly: AssemblyProduct("CENMAudit")]
 [assembly: AssemblyDescription("Kiểm tra PDF hồ sơ công chứng trên CENM")]
-[assembly: AssemblyVersion("1.3.57.0")]
-[assembly: AssemblyFileVersion("1.3.57.0")]
+[assembly: AssemblyVersion("1.4.1.0")]
+[assembly: AssemblyFileVersion("1.4.1.0")]
 
-internal sealed class AuditLauncher : Form
+internal sealed partial class AuditLauncher : Form
 {
     private static readonly Color Ink = Color.FromArgb(30, 41, 59);
     private static readonly Color Muted = Color.FromArgb(100, 116, 139);
@@ -201,6 +201,7 @@ internal sealed class AuditLauncher : Form
             args.Cancel = true;
             RequestCancellation();
         };
+        BuildUnifiedTabs();
     }
 
     private TableLayoutPanel BuildLayout()
@@ -490,10 +491,12 @@ internal sealed class AuditLauncher : Form
 
     private async void RunAudit(AuditHistoryRow[] selection, string retryReport = null, SigningSession retry = null)
     {
+        if(sharedHostTask!=null&&!sharedHostTask.IsCompleted){status.Text="Phần ký nhiều Chrome đang dùng phiên này. Dừng phần đó trước khi đổi lượt Audit.";return;}
         string output;
         string account = username.Text.Trim();
         string secret = password.Text;
         bool signFiles = retry != null || sign.Checked;
+        resumeCurrentRun=resumeProgress.Checked && selection==null;
         string pin = signFiles ? tokenPin.Text : "";
         try
         {
@@ -514,6 +517,7 @@ internal sealed class AuditLauncher : Form
         }
         catch (Exception error) { status.Text = error.Message; return; }
 
+        SaveRunSettings();
         cancelFile = Path.Combine(appData, "cancel-" + Guid.NewGuid().ToString("N"));
         pinRequestFile = cancelFile + ".pin-request";
         int firstYear = retry != null ? retry.FirstYear : selection == null ? (int)fromYear.Value : selection.Min(row => row.Year);
@@ -529,6 +533,8 @@ internal sealed class AuditLauncher : Form
             "Trong lượt này, Chrome của Audit sẽ cho phép hcm.cenm.vn kết nối với phần mềm USB Token trên máy.",
             "Xác nhận ký số", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         running = true;
+        auditSessionReady=false;
+        resumeProgress.Enabled=false;
         retrySigning.Enabled = false;
         chromeVisible = false;
         ClearBrowser();
@@ -640,6 +646,7 @@ internal sealed class AuditLauncher : Form
                 if (selection == null) reportPath.Text = NewReportPath(DefaultReportDirectory(), "CENMAudit-");
             }
             running = cancel.Enabled = false;
+            resumeProgress.Enabled=true;
             UpdateSigningLayout(signingSessions.Count > 0);
             UpdateRetrySigningButton();
             sessionCount.Enabled = fromYear.Enabled = toYear.Enabled = reportPath.Enabled = browse.Enabled = start.Enabled =
@@ -683,77 +690,64 @@ internal sealed class AuditLauncher : Form
         }
     }
 
-    private async Task<int> RunSigningQueue(int firstYear, int lastYear, int sections, string output,
-        string account, string secret, string pin, string ytsPinHash)
+    private sealed class ImmediateProgress : IProgress<string> {
+        readonly Action<string> action; public ImmediateProgress(Action<string> action){this.action=action;} public void Report(string line){action(line);}
+    }
+    private async Task<int> RunSigningQueue(int firstYear,int lastYear,int sections,string output,
+        string account,string secret,string pin,string ytsPinHash)
     {
-        int months = (lastYear - firstYear + 1) * 12;
-        int totalJobs = sections == 12 ? months : sections;
-        var parts = new string[totalJobs];
-        var monthlyRows = new SigningSession[12];
-        bool completed = true;
-        for (int index = 0; index < totalJobs && !File.Exists(cancelFile); index++)
-        {
-            if (sections == 12 && index % 12 == 0)
-                for (int month = 0; month < 12; month++)
-                    monthlyRows[month] = AddSigningSession(String.Format("{0:D2}/{1}", month + 1, firstYear + index / 12));
-            int firstOffset = index * months / totalJobs;
-            int lastOffset = (index + 1) * months / totalJobs - 1;
-            int startYear = firstYear + firstOffset / 12;
-            int endYear = firstYear + lastOffset / 12;
-            int firstMonth = firstOffset % 12 + 1;
-            int lastMonth = lastOffset % 12 + 1;
-            string range = firstOffset == lastOffset
-                ? String.Format("{0:D2}/{1}", firstMonth, startYear)
-                : String.Format("{0:D2}/{1}–{2:D2}/{3}", firstMonth, startYear, lastMonth, endYear);
-            SigningSession session = sections == 12 ? monthlyRows[index % 12] : AddSigningSession(range);
-            session.FirstYear = startYear;
-            session.LastYear = endYear;
-            session.FirstMonth = firstMonth;
-            session.LastMonth = lastMonth;
-            session.Summary = session.Counts.Text = "Đang mở Chrome";
-            IProgress<string> sessionProgress = new Progress<string>(line => ShowSigningSessionProgress(session, line));
-            string part = Path.Combine(Path.GetDirectoryName(output), Guid.NewGuid().ToString("N") + ".audit-part");
-            parts[index] = part;
-            int code;
-            try
-            {
-                if (File.Exists(pinRequestFile)) File.Delete(pinRequestFile);
-                status.Text = "Đang xử lý " + range + " | Các phần tiếp theo đang chờ.";
-                code = await Task.Run(() => RunWorker(appData, startYear, endYear, part, account, secret,
-                    true, pin, ytsPinHash, null, sessionProgress, firstMonth, lastMonth, true));
+        int months=(lastYear-firstYear+1)*12,totalJobs=sections==12?months:sections;
+        var parts=new string[totalJobs];var views=new SigningSession[totalJobs];
+        var pending=new List<Dictionary<string,object>>();var finished=new HashSet<int>();
+        for(int i=0;i<totalJobs;i++){
+            int first=i*months/totalJobs,last=(i+1)*months/totalJobs-1;
+            int fy=firstYear+first/12,ly=firstYear+last/12,fm=first%12+1,lm=last%12+1;
+            string range=first==last?String.Format("{0:D2}/{1}",fm,fy):String.Format("{0:D2}/{1}–{2:D2}/{3}",fm,fy,lm,ly);
+            var session=views[i]=AddSigningSession(range);session.FirstYear=fy;session.LastYear=ly;session.FirstMonth=fm;session.LastMonth=lm;
+            parts[i]=AuditResumeStore.Part(appData,account,true,fy,ly,fm,lm,resumeCurrentRun);
+            if(resumeCurrentRun&&AuditResumeStore.Completed(parts[i],new ImmediateProgress(line=>ShowSigningSessionProgress(session,line)))){
+                ShowSigningSessionProgress(session,"DONE");finished.Add(i);continue;
             }
-            catch (Exception error)
-            {
-                ShowSigningSessionProgress(session, "CENMAUDIT|ERROR|" + range + " | " + error.Message);
-                code = 1;
-            }
-            ShowSigningSessionProgress(session, File.Exists(cancelFile) ? "STOPPED" : code == 0 ? "DONE" : "FAILED");
-            completed &= code == 0;
+            pending.Add(new Dictionary<string,object>{{"Index",i},{"FirstYear",fy},{"LastYear",ly},{"FirstMonth",fm},{"LastMonth",lm},{"ReportPath",parts[i]}});
         }
-        string[] reports = parts.Where(File.Exists).ToArray();
-        if (reports.Length > 0)
-        {
-            using (var destination = new FileStream(output, FileMode.CreateNew, FileAccess.Write))
-            using (var writer = new StreamWriter(destination, new UTF8Encoding(true)))
-            {
-                string header = null;
-                var buffer = new char[8192];
-                foreach (string report in reports)
-                using (var reader = new StreamReader(report))
-                {
-                    string partHeader = reader.ReadLine();
-                    if (partHeader == null) continue;
-                    if (header == null) { header = partHeader; writer.WriteLine(header); }
-                    else if (header != partHeader) throw new InvalidDataException("Các báo cáo phiên ký có cột khác nhau.");
-                    int count;
-                    while ((count = reader.Read(buffer, 0, buffer.Length)) > 0) writer.Write(buffer, 0, count);
+        int code=0;
+        if(pending.Count>0){
+            int active=Convert.ToInt32(pending[0]["Index"]);string browserLine=null;
+            string queueFile=Path.Combine(appData,"queue-resume-"+Guid.NewGuid().ToString("N")+".json");
+            File.WriteAllText(queueFile,new JavaScriptSerializer().Serialize(pending),new UTF8Encoding(true));
+            IProgress<string> progress=new Progress<string>(line=>{
+                if(line.StartsWith("CENMQUEUE|",StringComparison.Ordinal)){
+                    string[] fields=line.Split('|');int index;
+                    if(fields.Length!=3||!Int32.TryParse(fields[2],out index)||index<0||index>=views.Length)return;
+                    if(fields[1]=="START"){
+                        active=index;status.Text="Đang xử lý "+views[index].Range+" | Tiến độ được lưu tự động.";
+                        if(browserLine!=null)ShowSigningSessionProgress(views[index],browserLine);
+                    }else if(fields[1]=="DONE"){finished.Add(index);ShowSigningSessionProgress(views[index],"DONE");}
+                    else if(fields[1]=="FAILED"){finished.Add(index);ShowSigningSessionProgress(views[index],"FAILED");}
+                    return;
+                }
+                if(line.StartsWith("CENMAUDIT|BROWSER|",StringComparison.Ordinal))browserLine=line;
+                ShowSigningSessionProgress(views[active],line);
+            });
+            try{
+                status.Text="Đang tiếp tục các tháng còn lại qua một phiên CENM…";
+                code=await Task.Run(()=>RunWorker(appData,firstYear,lastYear,parts[active],account,secret,true,pin,ytsPinHash,null,progress,1,12,true,true,queueFile));
+            }finally{try{File.Delete(queueFile);}catch(IOException){}}
+            foreach(var item in pending){int index=Convert.ToInt32(item["Index"]);if(!finished.Contains(index))ShowSigningSessionProgress(views[index],File.Exists(cancelFile)?"STOPPED":"FAILED");}
+        }
+        string[] reports=parts.Where(File.Exists).ToArray();
+        if(reports.Length>0){
+            using(var writer=new StreamWriter(new FileStream(output,FileMode.CreateNew,FileAccess.Write),new UTF8Encoding(true))){
+                string header=null;var buffer=new char[8192];
+                foreach(string report in reports)using(var reader=new StreamReader(report)){
+                    string current=reader.ReadLine();if(current==null)continue;
+                    if(header==null){header=current;writer.WriteLine(header);}else if(header!=current)throw new InvalidDataException("Các báo cáo có cột khác nhau.");
+                    int read;while((read=reader.Read(buffer,0,buffer.Length))>0)writer.Write(buffer,0,read);
                 }
             }
-            foreach (string report in reports) File.Delete(report);
         }
-        return completed && reports.Length == totalJobs ? 0 : 1;
+        return code==0&&!File.Exists(cancelFile)&&reports.Length==totalJobs&&!views.Any(s=>s.RetryNeeded)?0:1;
     }
-
     private SigningSession AddSigningSession(string range)
     {
         var session = new SigningSession { Range = range };
@@ -874,8 +868,13 @@ internal sealed class AuditLauncher : Form
 
     private int RunWorker(string appData, int firstYear, int lastYear, string output, string account, string secret, bool signFiles,
         string pin, string ytsPinHash, AuditHistoryRow[] selection, IProgress<string> progress,
-        int firstMonth = 1, int lastMonth = 12, bool sessionProgress = false)
+        int firstMonth = 1, int lastMonth = 12, bool sessionProgress = false,bool persistentPart=false,string queuePath=null,bool sessionHost=false)
     {
+        string workerReport=selection==null&&!persistentPart?AuditResumeStore.Part(appData,account,signFiles,firstYear,lastYear,firstMonth,lastMonth,resumeCurrentRun):output;
+        if(!sessionHost && queuePath==null && selection==null && resumeCurrentRun && AuditResumeStore.Completed(workerReport,progress)){
+            if(!String.Equals(workerReport,output,StringComparison.OrdinalIgnoreCase))File.Copy(workerReport,output);
+            return 0;
+        }
         string workerRoot = Path.Combine(appData, "worker", Guid.NewGuid().ToString("N"));
         try
         {
@@ -896,8 +895,10 @@ internal sealed class AuditLauncher : Form
             {
                 FileName = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
                 Arguments = "-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File \"" + Path.Combine(workerRoot, "CENMAudit.ps1") +
-                    "\" -FromYear " + firstYear + " -ToYear " + lastYear + " -ReportPath \"" + output + "\" -ReadCredentialFromStdin" +
+                    "\" -FromYear " + firstYear + " -ToYear " + lastYear + " -ReportPath \"" + workerReport + "\" -ReadCredentialFromStdin" +
                     " -ControlChromeWindow" +
+                    (selection==null?" -Resume"+(resumeCurrentRun?" -ImportLegacy":""):"")+(queuePath!=null?" -ResumeQueuePath \""+queuePath+"\"":"")+
+                    (sessionHost?" -SessionHost":"")+
                     (signFiles ? " -SignOnly" : "") + (selection != null ? " -ReadRetrySelectionFromStdin" : "") +
                     (firstMonth != 1 || lastMonth != 12 ? " -FirstMonth " + firstMonth + " -LastMonth " + lastMonth : ""),
                 WorkingDirectory = workerRoot,
@@ -915,6 +916,7 @@ internal sealed class AuditLauncher : Form
             info.EnvironmentVariables["TEMP"] = temporary;
             info.EnvironmentVariables["TMP"] = temporary;
             info.EnvironmentVariables["CENM_CANCEL_FILE"] = cancelFile;
+            info.EnvironmentVariables["CENM_SHARED_SESSION_LEASE"] = Path.Combine(appData,sharedLeaseName);
             info.EnvironmentVariables["CENM_PIN_REQUEST_FILE"] = pinRequestFile;
             info.EnvironmentVariables.Remove("CENM_PARALLEL_SIGNING");
             info.EnvironmentVariables.Remove("CENM_AUDIT_SESSION_PROGRESS");
@@ -924,7 +926,7 @@ internal sealed class AuditLauncher : Form
             info.EnvironmentVariables.Remove("CENM_LOG_DIR");
             using (var process = new Process { StartInfo = info })
             {
-                process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs args) { if (args.Data != null) progress.Report(args.Data); };
+                process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs args) { if (args.Data != null) {ObserveSharedSessionLine(args.Data);progress.Report(args.Data);} };
                 process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs args) { if (args.Data != null) progress.Report(args.Data); };
                 process.Start();
                 process.BeginOutputReadLine();
@@ -937,11 +939,13 @@ internal sealed class AuditLauncher : Form
                     if (selection != null) input.WriteLine(new JavaScriptSerializer { MaxJsonLength = Int32.MaxValue }.Serialize(selection));
                 }
                 process.WaitForExit();
+                if(File.Exists(workerReport)&&!String.Equals(workerReport,output,StringComparison.OrdinalIgnoreCase))File.Copy(workerReport,output);
                 return process.ExitCode;
             }
         }
         finally
         {
+            auditSessionReady=false;
             if (Directory.Exists(workerRoot))
             {
                 try { Directory.Delete(workerRoot, true); }

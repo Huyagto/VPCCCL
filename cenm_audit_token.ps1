@@ -394,7 +394,7 @@ function Wait-CenmViettelPinDialog {
 
 function Invoke-CenmAuditTokenSign {
     param([string]$SessionId,[string]$RowId,$Attachment,[string]$ExpectedNumber,$State)
-    if ($env:CENM_PARALLEL_SIGNING -ne '1') { return Invoke-CenmAuditTokenSignCore @PSBoundParameters }
+    # Audit and the parallel panel share the same physical USB Token.
     $tokenLock = [Threading.Mutex]::new($false, 'Local\CENMAudit-Viettel-Token')
     $owned = $false
     try {
@@ -403,6 +403,8 @@ function Invoke-CenmAuditTokenSign {
             Assert-CenmNotCancelled
             try { $owned = $tokenLock.WaitOne(250) } catch [Threading.AbandonedMutexException] { $owned = $true }
         }
+        # Another Chrome may have signed this file while this one waited.
+        Update-CenmAuditSignedDossierView -SessionId $SessionId -RowId $RowId
         return Invoke-CenmAuditTokenSignCore @PSBoundParameters
     } finally {
         if ($owned) { $tokenLock.ReleaseMutex() }

@@ -105,15 +105,8 @@
                 if(-not $run.Process){continue}
                 $row=$run.Row
                 try{
-                    # Atomic status replacement can briefly hide the file. Retain the last snapshot.
-                    if([IO.File]::Exists($run.StatusPath)){
-                        $stream=$null;$reader=$null
-                        try{
-                            $stream=[IO.File]::Open($run.StatusPath,'Open','Read',([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
-                            $reader=[IO.StreamReader]::new($stream,[Text.Encoding]::UTF8)
-                            $run.Progress=$reader.ReadToEnd()|ConvertFrom-Json
-                        }catch{ }finally{if($reader){$reader.Dispose()}elseif($stream){$stream.Dispose()}}
-                    }
+                    $latestProgress=Read-CenmStatusSnapshot -Path $run.StatusPath
+                    if($latestProgress){$run.Progress=$latestProgress}
                     $progress=$run.Progress
                     if($progress){
                         $run.LastMessage=[string]$progress.Message
