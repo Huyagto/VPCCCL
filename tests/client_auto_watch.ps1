@@ -5,14 +5,14 @@ foreach($module in @('cenm_runtime.ps1','cenm_dates.ps1','cenm_batch.ps1','cenm_
 $previous=$env:CENM_DATA_DIR
 $testRoot=Join-Path $env:TEMP ('cenm-auto-watch-'+[guid]::NewGuid().ToString('N'));$env:CENM_DATA_DIR=$testRoot
 $scan=Join-Path $testRoot 'scan';$null=New-Item -ItemType Directory -Path $scan -Force
-function New-FixtureBox([string]$Number){
-    $folder=Join-Path $scan ('THUNG '+$Number+' - 22.09.2023')
+function New-FixtureBox([string]$Number,[string]$Group){
+    $folder=Join-Path (Join-Path $scan $Group) ('THUNG '+$Number+' - 22.09.2023')
     $null=New-Item -ItemType Directory -Path $folder -Force
     [IO.File]::WriteAllText((Join-Path $folder ('0014-000'+$Number+'-2023-VB.pdf')),'fixture')
     return $folder
 }
 $scan=(Get-Item -LiteralPath $scan).FullName
-$null=New-FixtureBox '140'
+$oldPath=New-FixtureBox '140' 'Nhom 1\Ca sang'
 $script:watchTest=@{Context=$null;Phase=0;Error=$null;Errors=0;Deadline=[datetime]::UtcNow.AddSeconds(25);MaxWorkers=0}
 function Set-CenmChromeVisible {param($Browser,[bool]$Visible,[switch]$Activate)return $true}
 function Show-CenmErrorDialog {param($Owner,$Info,[switch]$Simple)$script:watchTest.Errors++}
@@ -31,12 +31,12 @@ $testTimer.Add_Tick({
             # phase before invoking StartRow so the timer cannot add 140 twice.
             $script:watchTest.Phase=99
             Assert-Watch ($null -ne $ctx.ScanWatchedRoots) 'Watch scanner is not exposed'
-            $null=& $ctx.AddBoxes $scan '140'
+            $null=& $ctx.AddBoxes -FolderRoot $scan -Paths @($oldPath)
             Assert-Watch ($ctx.State.WatchRoots.Count -eq 1) 'Bulk selection did not start watching its parent folder'
             Assert-Watch ($ctx.WatchPath.Text.Contains($scan)) ("Monitored path is not visible: " + $ctx.WatchPath.Text + " expected " + $scan)
             $ctx.User.Text='FIXTURE_USER';$ctx.Password.Text='fixture-password';$ctx.Remember.Checked=$false
             & $ctx.StartRow $ctx.Grid.Rows[0]
-            $newPath=New-FixtureBox '141'
+            $newPath=New-FixtureBox '141' 'Nhom 2'
             & $ctx.ScanWatchedRoots -Force
             $watch=@($ctx.State.WatchRoots.Values)[0]
             $candidate=@($watch.Candidates.Values)[0]
@@ -58,7 +58,7 @@ $testTimer.Add_Tick({
             Assert-Watch ($script:watchTest.MaxWorkers -eq 1) 'Auto-watch test never observed one active worker'
             Assert-Watch ($script:watchTest.Errors -eq 0) 'Auto-watch opened an unexpected error dialog'
             $script:watchTest.Phase=2
-            $folder=Join-Path $scan 'THUNG 140 - 22.09.2023'
+            $folder=$oldPath
             [IO.File]::WriteAllText((Join-Path $folder '0014-000142-2023-VB.pdf'),'fixture-new')
             & $ctx.ScanWatchedRoots -Force
             $watch=@($ctx.State.WatchRoots.Values)[0]

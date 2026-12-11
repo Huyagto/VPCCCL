@@ -6,6 +6,9 @@
 /tests/results/
 /tests/browser-results/
 /output/diagnostics/
+/CENMAudit/
+/CENMScan-backup/
+/release/.build-temp/
 __pycache__/
 
 # Local credentials and work queues must stay on the user's machine.

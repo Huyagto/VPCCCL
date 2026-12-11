@@ -14,6 +14,19 @@ using System.Windows.Forms;
 
 internal static class Launcher
 {
+    private static string GetHistoryDirectory(string executablePath)
+    {
+        string root = Path.GetDirectoryName(Path.GetFullPath(executablePath));
+        if (string.Equals(Path.GetFileName(root), "dist", StringComparison.OrdinalIgnoreCase))
+            root = Path.GetDirectoryName(root);
+        return Path.Combine(root, "CENMScan-backup", "history");
+    }
+
+    private static string GetDataDirectory(string executablePath)
+    {
+        return Path.GetDirectoryName(GetHistoryDirectory(executablePath));
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -25,7 +38,7 @@ internal static class Launcher
                 MessageBox.Show("Chương trình CENM đang chạy. Hãy dùng cửa sổ hiện tại.", "CENM");
                 return 2;
             }
-            string dataRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CENMScan");
+            string dataRoot = GetDataDirectory(Assembly.GetExecutingAssembly().Location);
             string logs = Path.Combine(dataRoot, "logs");
             Directory.CreateDirectory(logs);
             string transcript = Path.Combine(logs, "launcher-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 6) + ".txt");
@@ -70,6 +83,13 @@ internal static class Launcher
                 start.StandardOutputEncoding = Encoding.UTF8;
                 start.StandardErrorEncoding = Encoding.UTF8;
                 start.EnvironmentVariables["CENM_DATA_DIR"] = dataRoot;
+                string temporary = Directory.CreateDirectory(Path.Combine(dataRoot, "temp")).FullName;
+                start.EnvironmentVariables["TEMP"] = temporary;
+                start.EnvironmentVariables["TMP"] = temporary;
+                string historyDirectory = Environment.GetEnvironmentVariable("CENM_HISTORY_DIR");
+                start.EnvironmentVariables["CENM_HISTORY_DIR"] = string.IsNullOrWhiteSpace(historyDirectory)
+                    ? GetHistoryDirectory(assembly.Location)
+                    : historyDirectory;
                 // Each launch owns its log, regardless of the calling shell's environment.
                 start.EnvironmentVariables.Remove("CENM_RUN_LOG");
                 using (Process process = Process.Start(start))

@@ -16,8 +16,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("CENMAudit")]
 [assembly: AssemblyProduct("CENMAudit")]
 [assembly: AssemblyDescription("Kiểm tra PDF hồ sơ công chứng trên CENM")]
-[assembly: AssemblyVersion("1.3.53.0")]
-[assembly: AssemblyFileVersion("1.3.53.0")]
+[assembly: AssemblyVersion("1.3.57.0")]
+[assembly: AssemblyFileVersion("1.3.57.0")]
 
 internal sealed class AuditLauncher : Form
 {
@@ -44,6 +44,9 @@ internal sealed class AuditLauncher : Form
     private readonly Button openReport = new Button { Text = "Mở báo cáo", Enabled = false, AutoSize = true };
     private readonly Button history = new Button { Text = "Lịch sử kiểm tra", AutoSize = true };
     private readonly Button retrySigning = new Button { Text = "Chạy lại phần này", AutoSize = true, Visible = false };
+    private readonly Button olderLog = new Button { Text = "100 dòng trước", AutoSize = true, Visible = false };
+    private readonly Button newestLog = new Button { Text = "Mới nhất", AutoSize = true, Visible = false };
+    private int logPageEnd;
     private readonly Label status = new Label { AutoEllipsis = true, Dock = DockStyle.Fill, Height = 30, Text = "Sẵn sàng" };
     private readonly RichTextBox log = new RichTextBox { ReadOnly = true, ScrollBars = RichTextBoxScrollBars.Vertical, Dock = DockStyle.Fill,
         BorderStyle = BorderStyle.None, BackColor = Color.White, DetectUrls = false };
@@ -91,10 +94,10 @@ internal sealed class AuditLauncher : Form
     private int chromeProcess;
     private long chromeStartedAt;
     private bool chromeVisible;
-    private readonly string appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CENMAudit");
+    private string appData { get { return historyStore.Root; } }
     private string CredentialFile { get { return Path.Combine(appData, "login.dat"); } }
     private string TokenPinFile { get { return Path.Combine(appData, "token-pin.dat"); } }
-    private string HistoryFile { get { return Path.Combine(appData, "reports.txt"); } }
+    private readonly AuditHistoryStore historyStore = new AuditHistoryStore(Assembly.GetExecutingAssembly().Location);
 
     [STAThread]
     private static int Main()
@@ -106,6 +109,7 @@ internal sealed class AuditLauncher : Form
             try { if (!mutex.WaitOne(0)) { MessageBox.Show("CENMAudit đang mở.", "CENMAudit"); return 2; } }
             catch (AbandonedMutexException) { }
             try { Application.Run(new AuditLauncher()); }
+            catch (Exception error) { MessageBox.Show("Không mở được CENMAudit:\r\n" + error.Message, "CENMAudit", MessageBoxButtons.OK, MessageBoxIcon.Error); return 1; }
             finally { mutex.ReleaseMutex(); }
         }
         return 0;
@@ -113,6 +117,7 @@ internal sealed class AuditLauncher : Form
 
     private AuditLauncher()
     {
+        historyStore.ImportBundledReports(Assembly.GetExecutingAssembly());
         Text = "CENMAudit — Kiểm tra hồ sơ công chứng";
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Font;
@@ -134,6 +139,8 @@ internal sealed class AuditLauncher : Form
         reportPath.Text = NewReportPath(DefaultReportDirectory(), "CENMAudit-");
 
         Controls.Add(BuildLayout());
+        olderLog.Click += delegate { RenderSessionLog(Math.Max(0, logPageEnd - 100)); };
+        newestLog.Click += delegate { if (selectedSession != null) RenderSessionLog(selectedSession.Messages.Count); };
         sign.CheckedChanged += delegate
         {
             tokenPin.Enabled = sign.Checked && !running;
@@ -288,7 +295,14 @@ internal sealed class AuditLauncher : Form
         status.TextAlign = ContentAlignment.MiddleLeft;
         status.Padding = new Padding(9, 0, 9, 0);
         status.Margin = new Padding(0, 0, 0, 8);
-        results.Controls.Add(status, 0, 1);
+        var statusBar = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 3, Margin = new Padding(0) };
+        statusBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        statusBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        statusBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        statusBar.Controls.Add(status, 0, 0);
+        statusBar.Controls.Add(olderLog, 1, 0);
+        statusBar.Controls.Add(newestLog, 2, 0);
+        results.Controls.Add(statusBar, 0, 1);
         log.Margin = new Padding(3, 0, 0, 0);
         log.ForeColor = Ink;
         sessionsTable.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -408,16 +422,9 @@ internal sealed class AuditLauncher : Form
         }
     }
 
-    private static string DefaultReportDirectory()
+    private string DefaultReportDirectory()
     {
-        const string preferred = @"E:\CENMAudit\BaoCao";
-        if (Directory.Exists(@"E:\"))
-        {
-            try { return Directory.CreateDirectory(preferred).FullName; }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
-        return Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        return historyStore.ReportDirectory;
     }
 
     private static string NewReportPath(string directory, string prefix)
@@ -442,14 +449,12 @@ internal sealed class AuditLauncher : Form
 
     private string[] RecentReports()
     {
-        return File.Exists(HistoryFile) ? File.ReadAllLines(HistoryFile) : new string[0];
+        return historyStore.RecentReports().ToArray();
     }
 
-    private void RememberReport(string path)
+    private string RememberReport(string path)
     {
-        Directory.CreateDirectory(appData);
-        File.WriteAllLines(HistoryFile, new[] { path }.Concat(RecentReports())
-            .Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).Take(30));
+        return historyStore.ImportReport(path);
     }
 
     private void OpenHistory(object sender, EventArgs args)
@@ -457,19 +462,15 @@ internal sealed class AuditLauncher : Form
         if (runningHistory != null) { runningHistory.Activate(); return; }
         try
         {
-            string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            var reports = RecentReports().Concat(new[] { DefaultReportDirectory(), documents }
-                .Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists)
-                .SelectMany(directory => Directory.EnumerateFiles(directory, "CENMAudit-*.csv"))
-                .OrderByDescending(File.GetLastWriteTime));
+            var reports = RecentReports();
             if (running)
             {
-                runningHistory = new AuditHistoryDialog(reports.Distinct(StringComparer.OrdinalIgnoreCase).Take(30), false);
+                runningHistory = new AuditHistoryDialog(reports, false, RememberReport);
                 runningHistory.FormClosed += delegate { runningHistory = null; };
                 runningHistory.Show(this);
                 return;
             }
-            using (var dialog = new AuditHistoryDialog(reports.Distinct(StringComparer.OrdinalIgnoreCase).Take(30)))
+            using (var dialog = new AuditHistoryDialog(reports, true, RememberReport))
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 try { RememberReport(dialog.SourcePath); }
@@ -538,6 +539,8 @@ internal sealed class AuditLauncher : Form
         if (!remember.Checked) password.Clear();
         cancel.Enabled = false;
         log.Clear();
+        olderLog.Visible = newestLog.Visible = false;
+        logPageEnd = 0;
         if (retry == null)
         {
             foreach (Control control in sessionsTable.Controls.Cast<Control>().ToArray()) control.Dispose();
@@ -632,9 +635,9 @@ internal sealed class AuditLauncher : Form
             openReport.Enabled = File.Exists(output);
             if (openReport.Enabled)
             {
-                try { RememberReport(output); }
+                try { completedReport = RememberReport(output); }
                 catch (Exception error) { AppendLog("Không cập nhật được lịch sử báo cáo. " + error.Message); }
-                if (selection == null) reportPath.Text = NewReportPath(Path.GetDirectoryName(output), "CENMAudit-");
+                if (selection == null) reportPath.Text = NewReportPath(DefaultReportDirectory(), "CENMAudit-");
             }
             running = cancel.Enabled = false;
             UpdateSigningLayout(signingSessions.Count > 0);
@@ -774,12 +777,13 @@ internal sealed class AuditLauncher : Form
             UpdateSigningLayout(true);
             UpdateRetrySigningButton();
             log.Clear();
+            olderLog.Visible = newestLog.Visible = selectedSession != null;
             if (selectedSession == null) return;
             session.Details.Text = "Ẩn";
             session.Visible = true;
             if (session.ProcessId != 0)
                 CenmChromeWindows.SetOwnedVisible(session.ProcessId, session.StartedAt, true, true);
-            foreach (var entry in session.Messages) AppendLog(entry.Key, entry.Value);
+            RenderSessionLog(session.Messages.Count);
         };
         return session;
     }
@@ -859,7 +863,13 @@ internal sealed class AuditLauncher : Form
         }
         if (String.IsNullOrWhiteSpace(line) || line.StartsWith("Phạm vi ", StringComparison.Ordinal)) return;
         session.Messages.Add(new KeyValuePair<string, bool>(line, error));
-        if (selectedSession == session) AppendLog(line, error);
+        if (selectedSession == session)
+        {
+            olderLog.Visible = newestLog.Visible = true;
+            if (logPageEnd >= session.Messages.Count - 1) { logPageEnd = session.Messages.Count; AppendLog(line, error); }
+            olderLog.Enabled = logPageEnd > 100;
+            newestLog.Enabled = logPageEnd < session.Messages.Count;
+        }
     }
 
     private int RunWorker(string appData, int firstYear, int lastYear, string output, string account, string secret, bool signFiles,
@@ -874,7 +884,7 @@ internal sealed class AuditLauncher : Form
             using (var reader = new StreamReader(assembly.GetManifestResourceStream("driver-build.txt"))) driverBuild = reader.ReadToEnd().Trim();
             foreach (string name in assembly.GetManifestResourceNames())
             {
-                if (name == "driver-build.txt") continue;
+                if (name == "driver-build.txt" || name.StartsWith("audit-history.", StringComparison.Ordinal)) continue;
                 string target = name == "chromedriver.exe"
                     ? Path.Combine(workerRoot, ".cenm-driver", driverBuild, "chromedriver-win64", name)
                     : Path.Combine(workerRoot, name);
@@ -899,7 +909,11 @@ internal sealed class AuditLauncher : Form
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8
         };
-            info.EnvironmentVariables["CENM_DATA_DIR"] = appData;
+            info.EnvironmentVariables["CENM_DATA_DIR"] = historyStore.Root;
+            info.EnvironmentVariables["CENM_AUDIT_DATA_DIR"] = historyStore.Root;
+            string temporary = Directory.CreateDirectory(Path.Combine(historyStore.Root, "temp")).FullName;
+            info.EnvironmentVariables["TEMP"] = temporary;
+            info.EnvironmentVariables["TMP"] = temporary;
             info.EnvironmentVariables["CENM_CANCEL_FILE"] = cancelFile;
             info.EnvironmentVariables["CENM_PIN_REQUEST_FILE"] = pinRequestFile;
             info.EnvironmentVariables.Remove("CENM_PARALLEL_SIGNING");
@@ -973,11 +987,25 @@ internal sealed class AuditLauncher : Form
         catch (Exception error) { AppendLog(error.Message); }
     }
 
+    private void RenderSessionLog(int end)
+    {
+        if (selectedSession == null) return;
+        logPageEnd = Math.Min(end, selectedSession.Messages.Count);
+        int start = Math.Max(0, logPageEnd - 100);
+        log.Clear();
+        for (int index = start; index < logPageEnd; index++) {
+            var entry = selectedSession.Messages[index];
+            AppendLog(entry.Key, entry.Value);
+        }
+        olderLog.Enabled = start > 0;
+        newestLog.Enabled = logPageEnd < selectedSession.Messages.Count;
+    }
+
     private void AppendLog(string line, bool isError = false)
     {
-        if (log.TextLength > 120000)
+        if (log.TextLength > 40000)
         {
-            int firstLine = log.Text.IndexOf('\n', 60000);
+            int firstLine = log.Text.IndexOf('\n', 20000);
             if (firstLine >= 0)
             {
                 log.Select(0, firstLine + 1);

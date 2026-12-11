@@ -30,6 +30,15 @@ try{
  $pdfDirectory=Join-Path $testRoot 'pdf'
  New-Item -ItemType Directory -Path $pdfDirectory -Force|Out-Null
  foreach($name in @('0014-007414-2023-VB.pdf','0014-007415-2023-VB.pdf')){[IO.File]::WriteAllText((Join-Path $pdfDirectory $name),'%PDF-1.4 offline test only')}
+ $null=Set-CenmListPage -SessionId $sessionId -Page 1
+ Select-CenmDossierRow -SessionId $sessionId -RowId '101' -ForceReload
+ Click-CenmNotarizationTab -SessionId $sessionId
+ $blocked=$false
+ try{Invoke-CenmResumableUpload -SessionId $sessionId -Row @{Id='101'} -File @{FullName=(Join-Path $pdfDirectory '0014-007414-2023-VB.pdf')} -ExpectedSoCC '7414'}catch{$blocked=$_.Exception.Message -match 'Khong xoa'}
+ $before=Invoke-WebDriver POST "/session/$sessionId/execute/sync" @{script='return window.stats;';args=@()}
+ if(-not $blocked -or $before.uploads -ne 0 -or $before.deletes -ne 0){throw 'Existing ambiguous file was changed instead of being preserved'}
+ # Only the fixture operator clears this deliberately wrong attachment.
+ $null=Invoke-WebDriver POST "/session/$sessionId/execute/sync" @{script='window.resolveWrongAttachmentFixture();';args=@()}
  $scanDate=if($PreviousDayScenario){'23/09/2023'}else{'22/09/2023'}
  Invoke-CenmSequentialFiles -SessionId $sessionId -Folder $pdfDirectory -NgayBatDau $scanDate -NgayKetThuc $scanDate
  $verificationEvents=@(Get-Content -LiteralPath $script:CenmLogPath | ForEach-Object {$_ | ConvertFrom-Json})
@@ -52,12 +61,12 @@ try{
  $existing=Get-CenmAttachmentVerification -SessionId $sessionId -RowId '103' -FilePath (Join-Path $pdfDirectory '0014-007415-2023-VB.pdf')
  if(-not $existing.ok){throw 'Existing file was lost after declining overwrite'}
  $stats=Invoke-WebDriver POST "/session/$sessionId/execute/sync" @{script='return window.stats;';args=@()}
- if($stats.uploads -ne 1 -or $stats.deletes -ne 1){throw ('Existing correct file was uploaded again or operation counts are wrong: '+($stats|ConvertTo-Json -Compress))}
+ if($stats.uploads -ne 1 -or $stats.deletes -ne 0){throw ('Existing correct file was uploaded again or operation counts are wrong: '+($stats|ConvertTo-Json -Compress))}
  foreach($pair in $stats.pairs){
   if($pair.file -notmatch ('-'+$pair.cc+'-') -or $pair.name.EndsWith('.pdf') -or $pair.type -ne 'VB'){throw 'Wrong CC/name/type pair'}
  }
  $stats|ConvertTo-Json -Depth 5|Set-Content (Join-Path $testRoot 'summary.json') -Encoding UTF8
- 'PASS: actual headless Chrome, automatic next-day search for unmatched PDF, date-aware verification, existing-file skip, overwrite decline, wrong-file deletion and callback. Local fixture only.'
+ 'PASS: actual headless Chrome; ambiguous existing file preserved; no deletion; next-day search; date-aware verification; saved PDF skipped; overwrite warning declined. Local fixture only.'
 }finally{
  if($sessionId){try{$null=Invoke-WebDriver DELETE "/session/$sessionId"}catch{}}
  if(-not $process.HasExited){Stop-Process -Id $process.Id}

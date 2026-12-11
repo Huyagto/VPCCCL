@@ -38,9 +38,55 @@ for (const record of saved) {
         duplicate.revision = duplicate.revision.map((value, index) => value || revision[index]);
     }
 }
+// Read TC marks together, without selecting each attachment or touching column X.
+const plain = value => normalize(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+const headers = [...grid.rows].filter(row => {
+    const labels = [...row.cells].map(cell => plain(cell.textContent));
+    return labels.filter(label => label === 'x').length === 1 && labels.filter(label => label === 'tc ky').length === 1;
+});
+if (headers.length === 1 && [...headers[0].cells].every(cell => cell.colSpan === 1)) {
+    const tc = [...headers[0].cells].findIndex(cell => plain(cell.textContent) === 'tc ky');
+    const candidates = [...grid.querySelectorAll('tr[hang]')].filter(row => row.getClientRects().length && row.cells.length === headers[0].cells.length);
+    const field = (row, name) => {
+        const cell = [...row.cells].find(cell => normalize(cell.getAttribute('cot')) === name);
+        return (cell?.querySelector('input,select')?.value ?? cell?.textContent ?? '').trim();
+    };
+    for (const row of candidates) {
+        const id = field(row, 'id_file'), name = nameKey(field(row, 'ten')), type = typeKey(field(row, 'loai'));
+        const matched = files.filter(file => (id && file.id ? id === file.id : name && nameKey(file.name) === name) &&
+            (!type || !file.type || typeKey(file.type) === type));
+        if (matched.length !== 1) continue;
+        // A file must also have exactly one rendered row; duplicate names/IDs stay on the checked path.
+        const rowsForFile = candidates.filter(other => {
+            const otherId = field(other, 'id_file');
+            return id && otherId ? id === otherId : nameKey(field(other, 'ten')) === name;
+        });
+        if (rowsForFile.length !== 1) continue;
+        const cell = row.cells[tc];
+        const marks = [cell.querySelector('input:not([type=checkbox])')?.value, cell.textContent,
+            ...[...cell.querySelectorAll('img,[aria-label]')].map(el => el.alt || el.title || el.getAttribute('aria-label'))].map(plain).filter(Boolean);
+        const signed = !!cell.querySelector('input[type=checkbox]')?.checked || marks.some(mark =>
+            /^(x|v|1|true|yes|da ky|da ky so|[✓✔])$/.test(mark) || /^\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4}(?:\s|$)/.test(mark));
+        if (signed) matched[0].tcSigned = true;
+    }
+}
 return { files };
 '@
     Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{ script = $script; args = @($RowId) }
+}
+
+function Get-CenmAuditDataDirectory {
+    if (-not [string]::IsNullOrWhiteSpace($env:CENM_AUDIT_DATA_DIR)) { return [IO.Path]::GetFullPath($env:CENM_AUDIT_DATA_DIR) }
+    return Join-Path $PSScriptRoot 'CENMAudit'
+}
+
+function New-CenmAuditReportPath {
+    $directory = Join-Path (Get-CenmAuditDataDirectory) 'BaoCao'
+    $null = [IO.Directory]::CreateDirectory($directory)
+    $name = 'CENMAudit-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+    $path = Join-Path $directory ($name + '.csv')
+    for ($suffix = 2; [IO.File]::Exists($path); $suffix++) { $path = Join-Path $directory ($name + '-' + $suffix + '.csv') }
+    return $path
 }
 
 function Get-CenmAuditAttachmentControl {
@@ -532,6 +578,9 @@ function Save-CenmAuditCheckCache {
 
 function Invoke-CenmAuditDossier {
     param([string]$SessionId,$Row,$Result,[string]$DownloadDirectory,$Position,$Downloads,$Token,$Cache,$Totals,[switch]$ForceRead,[switch]$SignOnly)
+    $dossierTimer=[Diagnostics.Stopwatch]::StartNew()
+    $selectionLoaded=$false
+    $signedFromGrid=0
     $dateLabel = if ($Result.DossierDate) { "Ngày hồ sơ $($Result.DossierDate)" }
         else { "Chưa rõ ngày hồ sơ (kỳ $($Result.Period))" }
     $reference = "$dateLabel | Hồ sơ $($Row.number) | Trang $($Result.Page)"
@@ -539,8 +588,8 @@ function Invoke-CenmAuditDossier {
     if ($Token) { $Result.SignatureStatus = 'SIGN_NOT_STARTED' }
     Restore-CenmAuditDownloadPosition -SessionId $SessionId -DownloadDirectory $DownloadDirectory -Position $Position -Page $Result.Page -Downloads $Downloads
     try {
-        Select-CenmDossierRow -SessionId $SessionId -RowId $Row.id -ForceReload
-        Click-CenmNotarizationTab -SessionId $SessionId -QuickIfActive
+        $selectionLoaded=Select-CenmDossierRow -SessionId $SessionId -RowId $Row.id -ForceReload -UseObservedLoad:$SignOnly
+        Click-CenmNotarizationTab -SessionId $SessionId -QuickIfActive -PageAlreadyIdle:([bool]$selectionLoaded)
         $expectedNumber = Get-CenmSelectedCC -SessionId $SessionId -RowId $Row.id
         $Result.NotaryNumber = ConvertTo-CenmAuditCell $expectedNumber
         $attachments = Get-CenmAuditAttachments -SessionId $SessionId -RowId $Row.id
@@ -574,6 +623,11 @@ function Invoke-CenmAuditDossier {
             if ($SignOnly) {
                 $check.Status = 'REVIEW_DEFERRED'
                 $check.Source = 'SIGN_ONLY'
+                if($attachment.tcSigned -eq $true){
+                    $check.SignatureStatus='ALREADY_SIGNED'
+                    $check.Source='SIGNED_GRID'
+                    $signedFromGrid++
+                }
             } elseif ($stored) {
                 $Cache.Hits++
                 $check.Status = $stored.Status
@@ -680,6 +734,9 @@ function Invoke-CenmAuditDossier {
         if ((Test-CenmCancelledRecord $_) -or (Test-CenmVerificationConnectionError $_) -or (Test-CenmAuditTokenPermissionNotice (Get-CenmErrorText $_))) { throw }
         $Result.Error = ConvertTo-CenmAuditCell (Get-CenmErrorText $_)
         Write-CenmAuditProgress ERROR "$reference | Lỗi đọc hồ sơ: $($Result.Error)"
+    } finally {
+        $dossierTimer.Stop()
+        Write-CenmLog 'AUDIT_DOSSIER_TIMING' @{RowId=$Row.id;ElapsedMs=$dossierTimer.ElapsedMilliseconds;ObservedLoad=[bool]$selectionLoaded;SignedFromGrid=$signedFromGrid;Signature=$Result.SignatureStatus}
     }
 }
 

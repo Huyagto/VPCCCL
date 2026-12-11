@@ -1,6 +1,10 @@
 ﻿param([string]$EditionSlug,[string]$EditionTitle,[string]$EditionMessage)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+$buildTemporary = Join-Path $PSScriptRoot '.build-temp'
+$null = [IO.Directory]::CreateDirectory($buildTemporary)
+$env:TEMP = $buildTemporary
+$env:TMP = $buildTemporary
 $version = [IO.File]::ReadAllText((Join-Path $root 'VERSION')).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'VERSION phai co dang major.minor.patch, vi du 1.1.0.' }
 if($EditionSlug -and $EditionSlug -notmatch '^[A-Za-z0-9-]+$'){throw 'EditionSlug chi duoc chua chu, so va dau gach ngang.'}
@@ -22,6 +26,7 @@ foreach ($file in @('click_login.ps1','cenm_webdriver.ps1','cenm_dates.ps1','cen
     $arguments += '/resource:' + (Join-Path $root $file) + ',' + $file
 }
 $arguments += '/resource:' + $driver.FullName + ',chromedriver.exe'
+$arguments += '/resource:' + (Join-Path $root 'CenmHistoryReader.cs') + ',CenmHistoryReader.cs'
 $arguments += '/resource:' + $buildFile + ',driver-build.txt'
 $arguments += '/resource:' + (Join-Path $root 'VERSION') + ',VERSION'
 $editionFile=$null

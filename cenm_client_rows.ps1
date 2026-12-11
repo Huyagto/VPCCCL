@@ -31,9 +31,7 @@ function Test-CenmClientRowReady {
 
 function Show-CenmBoxChecklist {
     param($Owner,[string]$FolderRoot,[scriptblock]$OnReady,[switch]$ReturnPaths)
-    $folders=@(Get-ChildItem -LiteralPath $FolderRoot -Directory -ErrorAction Stop | Where-Object {
-        ($_.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}','') -match '^THUNG\s+\d+(?=\s|[-_(]|$)'
-    } | Sort-Object Name)
+    $folders=@(Get-CenmBoxDirectories -Root $FolderRoot | Sort-Object FullName)
     if($folders.Count -eq 0){throw 'Không tìm thấy thư mục THÙNG trong thư mục đã chọn.'}
     $dialog=New-Object Windows.Forms.Form
     $dialog.Text='Tích chọn các thư mục THÙNG';$dialog.Size=New-Object Drawing.Size(780,560)
@@ -48,7 +46,11 @@ function Show-CenmBoxChecklist {
     $label.Text="Tích vào thư mục muốn thêm (tối đa 200 thùng):`r`n$FolderRoot";$label.Dock='Fill';$label.AutoEllipsis=$true
     $list=New-Object Windows.Forms.CheckedListBox
     $list.Dock='Fill';$list.CheckOnClick=$true;$list.HorizontalScrollbar=$true;$list.IntegralHeight=$false
-    foreach($folder in $folders){$null=$list.Items.Add($folder.Name)}
+    $prefix=$FolderRoot.TrimEnd('\','/')+'\'
+    foreach($folder in $folders){
+        $display=if($folder.FullName.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){$folder.FullName.Substring($prefix.Length)}else{$folder.FullName}
+        $null=$list.Items.Add($display)
+    }
     $buttons=New-Object Windows.Forms.FlowLayoutPanel;$buttons.Dock='Fill'
     $all=New-Object Windows.Forms.Button;$all.Text='Chọn tất cả';$all.AutoSize=$true
     $none=New-Object Windows.Forms.Button;$none.Text='Bỏ chọn';$none.AutoSize=$true

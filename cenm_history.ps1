@@ -1,17 +1,29 @@
 ﻿function Get-CenmHistoryDirectory {
-    $dataRoot = if ($env:CENM_DATA_DIR) { $env:CENM_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'CENMScan' }
-    return Join-Path $dataRoot 'history'
+    if (-not [string]::IsNullOrWhiteSpace($env:CENM_HISTORY_DIR)) { return $env:CENM_HISTORY_DIR }
+    return Join-Path $PSScriptRoot 'CENMScan-backup\history'
 }
 
 function Save-CenmHistoryEntry {
     param([Parameter(Mandatory)]$Entry)
     $null = New-Item -ItemType Directory -Path (Split-Path $Entry.Path -Parent) -Force
-    $temporary = $Entry.Path + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+    $previous = $Entry.Path
+    $revision = [long]$Entry.Record.Revision + 1
+    $Entry.Record.Revision = $revision
+    $basePath = $previous -replace '(?:\.r\d{12,})?\.json$',''
+    $destination = if ([IO.File]::Exists($previous)) { $basePath + '.r' + $revision.ToString('D12') + '.json' } else { $previous }
+    $temporary = $destination + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
     try {
         $json = $Entry.Record | ConvertTo-Json -Depth 5
         [IO.File]::WriteAllText($temporary,$json,[Text.UTF8Encoding]::new($false))
-        if ([IO.File]::Exists($Entry.Path)) { [IO.File]::Replace($temporary,$Entry.Path,[System.Management.Automation.Language.NullString]::Value) }
-        else { [IO.File]::Move($temporary,$Entry.Path) }
+        # Publish a new snapshot. SMB shares may reject replacement/deletion of
+        # an existing file even when creating new files is allowed.
+        [IO.File]::Move($temporary,$destination)
+        $Entry.Path = $destination
+        if ($previous -match '\.r\d{12,}\.json$') {
+            try { [IO.File]::Delete($previous) } catch {
+                try { if (Get-Command Write-CenmLog -ErrorAction SilentlyContinue) { Write-CenmLog 'HISTORY_OLD_SNAPSHOT_RETAINED' @{Path=$previous} } } catch { }
+            }
+        }
     } finally {
         if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
     }
@@ -28,7 +40,7 @@ function Start-CenmBoxHistory {
     $entry = @{
         Path = Join-Path $Directory ($id + '.json')
         Record = @{
-            Version = 1; Id = $id; BoxNumber = $boxNumber; Name = $Box.Name; Folder = $Box.Path
+            Version = 1; Revision = 0; Id = $id; BoxNumber = $boxNumber; Name = $Box.Name; Folder = $Box.Path
             Started = [DateTimeOffset]::Now.ToString('o'); Finished = ''; State = 'running'
             Uploaded = 0; Total = @(Get-ChildItem -LiteralPath $Box.Path -File -ErrorAction Stop | Where-Object { $_.Extension -ieq '.pdf' }).Count
             DateFrom = $Box.NgayBatDau; DateTo = $Box.NgayKetThuc; Error = ''; LogPath = [string]$script:CenmLogPath
@@ -54,7 +66,8 @@ function Get-CenmBoxHistory {
     [CmdletBinding()]
     param([string]$Directory = (Get-CenmHistoryDirectory))
     if (-not (Test-Path -LiteralPath $Directory)) { return }
-    foreach ($file in Get-ChildItem -LiteralPath $Directory -Filter '*.json' -File) {
+    $latest = @{}
+    foreach ($file in (Get-ChildItem -LiteralPath $Directory -Filter '*.json' -File | Sort-Object LastWriteTimeUtc)) {
         try {
             $record = [IO.File]::ReadAllText($file.FullName) | ConvertFrom-Json
             if ($record.Version -ne 1 -or -not $record.Id -or -not $record.Started) { throw 'Ban ghi khong hop le.' }
@@ -66,9 +79,10 @@ function Get-CenmBoxHistory {
                     $record.State = 'interrupted'
                 }
             }
-            $record
+            if (-not $latest.ContainsKey($record.Id) -or [long]$record.Revision -ge [long]$latest[$record.Id].Revision) { $latest[$record.Id] = $record }
         } catch { Write-Warning "Khong doc duoc lich su $($file.Name): $($_.Exception.Message)" }
     }
+    $latest.Values
 }
 
 function Get-CenmBoxNameKey {
@@ -76,6 +90,21 @@ function Get-CenmBoxNameKey {
     if([string]::IsNullOrWhiteSpace($Name)){$Name=($Folder.TrimEnd('\','/') -split '[\\/]')[-1]}
     if([string]::IsNullOrWhiteSpace($Name)){return ''}
     return (($Name.Normalize([Text.NormalizationForm]::FormC).Trim() -replace '\s+',' ').ToLowerInvariant())
+}
+
+function Get-CenmBoxDirectories {
+    param([Parameter(Mandatory)][string]$Root)
+    $pending=[Collections.Generic.Stack[string]]::new()
+    $pending.Push($Root)
+    while($pending.Count){
+        $parent=$pending.Pop()
+        foreach($folder in Get-ChildItem -LiteralPath $parent -Directory -ErrorAction Stop){
+            if($folder.Attributes -band [IO.FileAttributes]::ReparsePoint){continue}
+            $plain=$folder.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}',''
+            if($plain -match '^THUNG\s+\d+(?=\s|[-_(]|$)'){$folder}
+            else{$pending.Push($folder.FullName)}
+        }
+    }
 }
 
 function Get-CenmFolderInventory {
@@ -88,11 +117,13 @@ function Get-CenmFolderInventory {
         if($record.State -eq 'completed'){$completedNames[$key]=$true}
         if(-not $latest.ContainsKey($key)){$latest[$key]=$record}
     }
+    $seenPaths=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach($root in $Roots){
-        foreach($folder in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction Stop)){
+        foreach($folder in @(Get-CenmBoxDirectories -Root $root | Sort-Object FullName)){
             $plain=$folder.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}',''
             if($plain -notmatch '^THUNG\s+(\d+)(?=\s|[-_(]|$)'){continue}
             $number=$Matches[1];$path=$folder.FullName
+            if(-not $seenPaths.Add($path)){continue}
             $nameKey=Get-CenmBoxNameKey -Name $folder.Name
             if($completedNames.ContainsKey($nameKey)){continue}
             $matchingRows=@($Rows | Where-Object {$_.Tag -and (Get-CenmBoxNameKey -Name $_.Tag.Name -Folder $_.Tag.Path) -eq $nameKey})
@@ -116,16 +147,28 @@ function Show-CenmPendingBoxes {
     $dialog.StartPosition='CenterParent';$dialog.Font=$Owner.Font
     $list=New-Object Windows.Forms.CheckedListBox
     $list.Dock='Fill';$list.CheckOnClick=$true;$list.HorizontalScrollbar=$true
-    foreach($item in $Items){$null=$list.Items.Add(($item.Name+' | '+$item.PDFs+' PDF | '+$item.Reason+' | '+$item.Root))}
+    $pendingState=@{Loaded=0}
     $list.Add_ItemCheck({param($sender,$e) if(-not $Items[$e.Index].CanQueue){$e.NewValue=[Windows.Forms.CheckState]::Unchecked}})
     $label=New-Object Windows.Forms.Label;$label.Dock='Top';$label.Height=48
-    $label.Text="Có $($Items.Count) thùng cần kiểm tra. Tích chọn rồi bấm Xếp hàng.`r`nĐối chiếu theo lịch sử trên máy; thùng đang chạy/chờ và đã hoàn thành không hiển thị."
+    $label.Text="Có $($Items.Count) thùng cần kiểm tra. Tích chọn rồi bấm Xếp hàng.`r`nĐối chiếu theo lịch sử trong CENMScan-backup; thùng đang chạy/chờ và đã hoàn thành không hiển thị."
     $buttons=New-Object Windows.Forms.FlowLayoutPanel;$buttons.Dock='Bottom';$buttons.Height=48
-    $all=New-Object Windows.Forms.Button;$all.Text='Chọn tất cả';$all.AutoSize=$true
-    $all.Add_Click({for($i=0;$i -lt $Items.Count;$i++){if($Items[$i].CanQueue){$list.SetItemChecked($i,$true)}}})
+    $all=New-Object Windows.Forms.Button;$all.Text='Chọn phần đã tải';$all.AutoSize=$true
+    $all.Add_Click({for($i=0;$i -lt $list.Items.Count;$i++){if($Items[$i].CanQueue){$list.SetItemChecked($i,$true)}}})
+    $more=New-Object Windows.Forms.Button;$more.Text='Xem thêm 50 thùng';$more.AutoSize=$true
+    $appendPending={
+        $end=[Math]::Min($pendingState.Loaded+50,$Items.Count)
+        $list.BeginUpdate()
+        try{for($i=$pendingState.Loaded;$i -lt $end;$i++){$item=$Items[$i];$null=$list.Items.Add(($item.Name+' | '+$item.PDFs+' PDF | '+$item.Reason+' | '+(Split-Path -LiteralPath $item.Path)))}}
+        finally{$list.EndUpdate()}
+        $pendingState.Loaded=$end;$more.Enabled=$end -lt $Items.Count
+        $more.Text=if($more.Enabled){'Xem thêm 50 thùng'}else{'Đã tải hết thùng'}
+        $label.Text="Đã tải $end / $($Items.Count) thùng. Tích chọn rồi bấm Xếp hàng.`r`nĐối chiếu theo lịch sử trong CENMScan-backup; thùng đang chạy/chờ và đã hoàn thành không hiển thị."
+    }
+    $more.Add_Click($appendPending)
     $ok=New-Object Windows.Forms.Button;$ok.Text='Xếp hàng đã chọn';$ok.AutoSize=$true;$ok.DialogResult='OK'
     $close=New-Object Windows.Forms.Button;$close.Text='Đóng';$close.DialogResult='Cancel'
-    $buttons.Controls.AddRange(@($all,$ok,$close));$dialog.Controls.AddRange(@($list,$label,$buttons))
+    $buttons.Controls.AddRange(@($all,$more,$ok,$close));$dialog.Controls.AddRange(@($list,$label,$buttons))
+    & $appendPending
     try{if($dialog.ShowDialog($Owner) -eq 'OK'){foreach($i in $list.CheckedIndices){$Items[$i]}}}finally{$dialog.Dispose()}
 }
 
@@ -152,6 +195,9 @@ function Get-CenmFilteredHistory {
 function Show-CenmHistoryDialog {
     param($Owner,[scriptblock]$OnReady)
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    if (-not ('CenmHistoryCursor' -as [type])) {
+        Add-Type -Path (Join-Path $PSScriptRoot 'CenmHistoryReader.cs') -ReferencedAssemblies System.dll,System.Core.dll,System.Web.Extensions.dll
+    }
     $historyForm = New-Object Windows.Forms.Form
     $historyForm.Text = 'CENM - Lịch sử thùng đã xử lý'
     $historyForm.ClientSize = New-Object Drawing.Size(1150,680)
@@ -163,9 +209,10 @@ function Show-CenmHistoryDialog {
     $historyLayout.Dock = 'Fill'
     $historyLayout.Padding = New-Object Windows.Forms.Padding(20)
     $historyLayout.ColumnCount = 1
-    $historyLayout.RowCount = 4
+    $historyLayout.RowCount = 5
     foreach ($height in @(44,108)) { $null = $historyLayout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',$height))) }
     $null = $historyLayout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Percent',100)))
+    $null = $historyLayout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',42)))
     $null = $historyLayout.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute',75)))
     $historyForm.Controls.Add($historyLayout)
     $historyTitle = New-Object Windows.Forms.Label
@@ -241,16 +288,40 @@ function Show-CenmHistoryDialog {
     $historyDetail.ScrollBars = 'Vertical'
     $historyDetail.Margin = New-Object Windows.Forms.Padding(0,12,0,0)
     $historyDetail.Text = 'Chọn một dòng để xem chi tiết. Lịch sử được lưu trên máy này.'
-    $historyLayout.Controls.Add($historyDetail,0,3)
-    $historyState = @{ Records = @();Suppress=$false }
+    $historyLayout.Controls.Add($historyDetail,0,4)
+    $moreHistory=New-Object Windows.Forms.Button
+    $moreHistory.Name='MoreHistory';$moreHistory.Text='Xem thêm 50 lượt';$moreHistory.Dock='Fill';$moreHistory.Enabled=$false
+    $historyLayout.Controls.Add($moreHistory,0,3)
+    $historyState = @{ Suppress=$false;Cursor=$null;Task=$null;Loading=$false;HasMore=$false;DebounceAt=[datetime]::MinValue }
+    $historyPoll=New-Object Windows.Forms.Timer;$historyPoll.Interval=80
+    $readHistoryPage = {
+        if($historyState.Loading -or -not $historyState.Cursor -or -not $historyState.HasMore){return}
+        $historyState.Loading=$true;$moreHistory.Enabled=$false;$moreHistory.Text='Đang tải…'
+        $historyState.Task=$historyState.Cursor.ReadNextAsync(50)
+    }
     $applyHistoryFilter = {
         if($historyState.Suppress){return}
-        $historyGrid.Rows.Clear()
+        $historyState.DebounceAt=[datetime]::MinValue
+        if($historyState.Cursor){$historyState.Cursor.Cancel()}
+        $historyState.Task=$null;$historyState.Loading=$false;$historyState.HasMore=$false
+        $historyGrid.Rows.Clear();$historyDetail.Text='Chọn một dòng để xem chi tiết.'
         $stateCodes=@('all','running','completed','failed','cancelled','interrupted')
         $from=if($historyFrom.Checked){$historyFrom.Value.Date}else{$null};$to=if($historyTo.Checked){$historyTo.Value.Date}else{$null}
-        try{$filtered=@(Get-CenmFilteredHistory -Records $historyState.Records -Query $historySearch.Text.Trim() -State $stateCodes[[Math]::Max(0,$historyResult.SelectedIndex)] -DateFrom $from -DateTo $to)}
-        catch{$historyCount.Text='0 lượt';$historyDetail.Text=$_.Exception.Message;return}
-        foreach ($record in $filtered) {
+        try{$historyState.Cursor=[CenmHistoryCursor]::new((Get-CenmHistoryDirectory),$historySearch.Text.Trim(),$stateCodes[[Math]::Max(0,$historyResult.SelectedIndex)],$from,$to)}
+        catch{$historyState.Cursor=$null;$historyCount.Text='0 lượt';$historyDetail.Text=$_.Exception.Message;$moreHistory.Enabled=$false;return}
+        $historyState.HasMore=$true;$historyCount.Text='Đang tải lịch sử…'
+        & $readHistoryPage
+    }
+    $historyPoll.Add_Tick({
+        if($historyState.DebounceAt -ne [datetime]::MinValue -and [datetime]::UtcNow -ge $historyState.DebounceAt){& $applyHistoryFilter}
+        if(-not $historyState.Task -or -not $historyState.Task.IsCompleted){return}
+        $task=$historyState.Task;$historyState.Task=$null;$historyState.Loading=$false
+        if($task.IsCanceled){return}
+        if($task.IsFaulted){$historyDetail.Text=$task.Exception.GetBaseException().Message;$moreHistory.Text='Không tải được lịch sử';$historyState.HasMore=$false;return}
+        $page=$task.Result;$historyState.HasMore=$page.HasMore
+        $wasEmpty=$historyGrid.Rows.Count -eq 0
+        $historyGrid.SuspendLayout()
+        try { foreach ($record in $page.Records) {
             $resultText = switch ($record.State) { 'completed' { 'Hoàn thành' }; 'failed' { 'Lỗi' }; 'cancelled' {'Đã hủy'}; 'interrupted' { 'Bị gián đoạn' }; default { 'Đang xử lý' } }
             $started = [DateTimeOffset]::Parse($record.Started).LocalDateTime.ToString('dd/MM/yyyy HH:mm:ss')
             $finished = if ($record.Finished) { [DateTimeOffset]::Parse($record.Finished).LocalDateTime.ToString('dd/MM/yyyy HH:mm:ss') } else { '—' }
@@ -259,16 +330,15 @@ function Show-CenmHistoryDialog {
             $historyGrid.Rows[$rowIndex].Cells['Result'].Style.ForeColor = switch ($record.State) {
                 'completed' { [Drawing.Color]::ForestGreen }; 'failed' { [Drawing.Color]::Firebrick }; default { [Drawing.Color]::DarkOrange }
             }
-        }
-        $historyCount.Text=('{0} / {1} lượt' -f $historyGrid.Rows.Count,$historyState.Records.Count)
+        } } finally { $historyGrid.ResumeLayout() }
+        $historyCount.Text=('Đã tải {0} lượt · Đã đọc {1}/{2} tệp' -f $historyGrid.Rows.Count,$page.Scanned,$page.TotalFiles)
+        if($page.Errors){$historyCount.Text+=' · '+$page.Errors+' tệp lỗi'}
         if (-not $historyGrid.Rows.Count) { $historyDetail.Text = 'Chưa có lịch sử phù hợp. Các lần chạy từ phiên bản này sẽ được tự động lưu.' }
-        else { $historyGrid.ClearSelection(); $historyGrid.Rows[0].Selected = $true }
-    }
-    $loadHistory = {
-        $historyState.Records = @(Get-CenmBoxHistory | Sort-Object Started -Descending)
-        & $applyHistoryFilter
-    }
-    $historySearch.Add_TextChanged($applyHistoryFilter)
+        elseif($wasEmpty){$historyGrid.ClearSelection();$historyGrid.Rows[0].Selected=$true}
+        $moreHistory.Enabled=$page.HasMore;$moreHistory.Text=if($page.HasMore){'Xem thêm 50 lượt'}else{'Đã tải hết kết quả'}
+    })
+    $loadHistory = $applyHistoryFilter
+    $historySearch.Add_TextChanged({$historyState.DebounceAt=[datetime]::UtcNow.AddMilliseconds(300)})
     $historyResult.Add_SelectedIndexChanged($applyHistoryFilter)
     $historyFrom.Add_ValueChanged($applyHistoryFilter);$historyTo.Add_ValueChanged($applyHistoryFilter)
     $clearHistory.Add_Click({
@@ -278,6 +348,11 @@ function Show-CenmHistoryDialog {
         & $applyHistoryFilter
     })
     $refreshHistory.Add_Click($loadHistory)
+    $moreHistory.Add_Click($readHistoryPage)
+    $historyGrid.Add_Scroll({param($sender,$e)
+        if($e.ScrollOrientation -eq 'VerticalScroll' -and $e.Type -ne 'EndScroll' -and $historyGrid.Rows.Count -gt 0 -and
+            $historyGrid.FirstDisplayedScrollingRowIndex+$historyGrid.DisplayedRowCount($false) -ge $historyGrid.Rows.Count-2){& $readHistoryPage}
+    })
     $historyGrid.Add_SelectionChanged({
         if ($historyGrid.SelectedRows.Count) {
             $record = $historyGrid.SelectedRows[0].Tag
@@ -294,6 +369,11 @@ function Show-CenmHistoryDialog {
         }
     })
     & $loadHistory
-    if($OnReady){& $OnReady ([pscustomobject]@{Form=$historyForm;Search=$historySearch;Result=$historyResult;From=$historyFrom;To=$historyTo;Clear=$clearHistory;Refresh=$refreshHistory;Grid=$historyGrid;Count=$historyCount;Apply=$applyHistoryFilter})}
-    try { $null = $historyForm.ShowDialog($Owner) } finally { $historyForm.Dispose() }
+    $historyPoll.Start()
+    if($OnReady){& $OnReady ([pscustomobject]@{Form=$historyForm;Search=$historySearch;Result=$historyResult;From=$historyFrom;To=$historyTo;Clear=$clearHistory;Refresh=$refreshHistory;Grid=$historyGrid;Count=$historyCount;Apply=$applyHistoryFilter;More=$moreHistory;State=$historyState})}
+    try { $null = $historyForm.ShowDialog($Owner) } finally {
+        $historyPoll.Stop();$historyPoll.Dispose()
+        if($historyState.Cursor){$historyState.Cursor.Cancel()}
+        $historyForm.Dispose()
+    }
 }

@@ -10,6 +10,10 @@
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'cenm_runtime.ps1')
+if ($Audit) {
+    . (Join-Path $PSScriptRoot 'cenm_audit.ps1')
+    $env:CENM_DATA_DIR = Get-CenmAuditDataDirectory
+}
 Initialize-CenmRuntime
 . (Join-Path $PSScriptRoot 'cenm_dates.ps1')
 . (Join-Path $PSScriptRoot 'cenm_batch.ps1')
@@ -73,7 +77,7 @@ if (-not $chrome) { throw 'Khong tim thay Google Chrome.' }
 
 # Reuse exact-build bundled/shared drivers before any network access.
 $version = (Get-Item -LiteralPath $chrome).VersionInfo.ProductVersion
-$driverCacheRoot=if($env:CENM_DATA_DIR){$env:CENM_DATA_DIR}else{Join-Path $env:LOCALAPPDATA 'CENMScan'}
+$driverCacheRoot=Get-CenmDataDirectory
 $driverPath=Get-CenmChromeDriver -ChromeVersion $version -BundledRoot (Join-Path $PSScriptRoot '.cenm-driver') -CacheRoot (Join-Path $driverCacheRoot 'drivers')
 
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
@@ -171,6 +175,7 @@ function Close-CenmOwnedChrome {
         }
     }
     $script:CenmOwnedChrome = $null
+    Remove-CenmChromeProfile
     $script:CenmBrowsers.Remove([string]$script:CenmActiveBoxIndex)
     if ($Audit -and $AuditChromeControl) { Write-CenmAuditProgress BROWSER 'CLOSED' }
     Write-CenmLog 'OWNED_CHROME_CLOSED'
@@ -179,7 +184,9 @@ function Close-CenmOwnedChrome {
 function New-CenmOwnedChrome {
     Assert-CenmNotCancelled
     $managedWindow = $StatusPath -or ($Audit -and $AuditChromeControl)
-    $chromeArguments = if ($managedWindow) { @('--start-minimized','--no-first-run') } else { @('--start-maximized') }
+    [string[]]$chromeArguments = if ($managedWindow) { @('--start-minimized','--no-first-run') } else { @('--start-maximized') }
+    $script:CenmChromeProfileDirectory = Join-Path (Get-CenmTemporaryDirectory) ('chrome-' + [guid]::NewGuid().ToString('N'))
+    $chromeArguments += '--user-data-dir=' + $script:CenmChromeProfileDirectory
     $chromeOptions = @{ binary = $chrome; detach = $false; args = @($chromeArguments) }
     if ($auditDownloadDirectory) {
         $chromeOptions.prefs = @{
@@ -467,7 +474,7 @@ try {
         $sha=[Security.Cryptography.SHA256]::Create()
         try{$accountKey=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($lockCredential.UserName.Trim().ToLowerInvariant()))).Replace('-','').Substring(0,32)}finally{$sha.Dispose();$lockCredential=$null}
         if ($Audit -and $Audit.SignWithToken) {
-            $leaseRoot = Join-Path $env:LOCALAPPDATA 'CENMAudit'
+            $leaseRoot = Get-CenmAuditDataDirectory
             $null = [IO.Directory]::CreateDirectory($leaseRoot)
             $share = if ($env:CENM_PARALLEL_SIGNING -eq '1') { [IO.FileShare]::ReadWrite } else { [IO.FileShare]::None }
             try {
@@ -508,10 +515,10 @@ try {
     if (-not $ready) { throw 'Khong khoi dong duoc ChromeDriver.' }
     if ($Audit) {
         if ($accountKey) {
-            $cacheRoot = if ($env:CENM_DATA_DIR) { $env:CENM_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'CENMAudit' }
+            $cacheRoot = Get-CenmAuditDataDirectory
             $Audit.CheckCachePath = Join-Path $cacheRoot "checks-$accountKey.jsonl"
         }
-        $auditDownloadDirectory = Join-Path ([IO.Path]::GetTempPath()) ('CENMAudit-' + [guid]::NewGuid().ToString('N'))
+        $auditDownloadDirectory = Join-Path (Get-CenmTemporaryDirectory) ('downloads-' + [guid]::NewGuid().ToString('N'))
         $null = New-Item -ItemType Directory -Path $auditDownloadDirectory
         New-CenmOwnedChrome
         Open-CenmAuthenticatedPage -SessionId $sessionId
@@ -579,6 +586,7 @@ try {
     if ($driverProcess -and -not $driverProcess.HasExited) {
         Stop-Process -Id $driverProcess.Id -ErrorAction SilentlyContinue
     }
+    Remove-CenmChromeProfile
     if ($auditDownloadDirectory -and (Test-Path -LiteralPath $auditDownloadDirectory)) {
         Get-ChildItem -LiteralPath $auditDownloadDirectory -File -Force | ForEach-Object {
             Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Continue

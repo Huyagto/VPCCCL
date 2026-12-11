@@ -1,5 +1,11 @@
 ﻿function Initialize-CenmRuntime {
-    param([string]$Root = $PSScriptRoot)
+    param([string]$Root = (Get-CenmDataDirectory))
+    if ($env:CENM_DATA_DIR) { $Root = $env:CENM_DATA_DIR }
+    $env:CENM_DATA_DIR = [IO.Path]::GetFullPath($Root)
+    $temporary = Join-Path $Root 'temp'
+    $null = [IO.Directory]::CreateDirectory($temporary)
+    $env:TEMP = $temporary
+    $env:TMP = $temporary
     if ($script:CenmLogPath) { return }
     if ($env:CENM_RUN_LOG -and (Test-Path -LiteralPath $env:CENM_RUN_LOG)) {
         $script:CenmLogPath = $env:CENM_RUN_LOG
@@ -7,7 +13,6 @@
         $script:CenmContext = @{}
         return
     }
-    if ($env:CENM_DATA_DIR) { $Root = $env:CENM_DATA_DIR }
     $directory = Join-Path $Root 'logs'
     if($env:CENM_LOG_DIR){$directory=$env:CENM_LOG_DIR}
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
@@ -16,6 +21,30 @@
     $script:CenmReportDirectory = $directory
     $env:CENM_RUN_LOG = $script:CenmLogPath
     Write-CenmLog 'RUN_STARTED' @{ ScriptRoot = $Root; Process = $PID }
+}
+
+function Get-CenmDataDirectory {
+    if (-not [string]::IsNullOrWhiteSpace($env:CENM_DATA_DIR)) { return [IO.Path]::GetFullPath($env:CENM_DATA_DIR) }
+    return Join-Path $PSScriptRoot 'CENMScan-backup'
+}
+
+function Get-CenmTemporaryDirectory {
+    $directory = Join-Path (Get-CenmDataDirectory) 'temp'
+    $null = [IO.Directory]::CreateDirectory($directory)
+    return $directory
+}
+
+function Remove-CenmChromeProfile {
+    if (-not $script:CenmChromeProfileDirectory) { return }
+    $path = [IO.Path]::GetFullPath($script:CenmChromeProfileDirectory)
+    $temporary = [IO.Path]::GetFullPath((Get-CenmTemporaryDirectory)).TrimEnd('\','/')
+    if ([IO.Path]::GetDirectoryName($path) -ne $temporary -or [IO.Path]::GetFileName($path) -notmatch '^chrome-[a-f0-9]{32}$') {
+        throw 'Thu muc Chrome tam nam ngoai thu muc du lieu ung dung.'
+    }
+    try {
+        if ([IO.Directory]::Exists($path)) { [IO.Directory]::Delete($path,$true) }
+    } catch { Write-CenmLog 'CHROME_PROFILE_CLEANUP_FAILED' @{Error=$_.Exception.Message} }
+    $script:CenmChromeProfileDirectory = $null
 }
 
 function Write-CenmLog {

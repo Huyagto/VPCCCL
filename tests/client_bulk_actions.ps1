@@ -39,10 +39,12 @@ $cancelUiTimer.Add_Tick({
             if($ctx.State.Runs.Count -eq 0){
                 Assert ($script:cancelTest.WaitingObserved -and $grid.Rows[0].Cells['Status'].Value -eq 'Đã hủy') 'Did not wait then finish cancellation'
                 Assert ($grid.Rows[0].Cells['Uploaded'].Value -eq '1 / 1' -and $grid.Rows[0].Cells['Start'].Enabled) 'Cancelled count/restart lost'
-                Assert ($grid.Rows[1].Cells['Status'].Value -eq 'Đã hủy' -and $grid.Rows[2].Cells['Status'].Value -eq 'Hoàn thành') 'Queued rows did not continue sequentially after cancellation'
+                Assert ($grid.Rows[1].Cells['Status'].Value -eq 'Đã hủy') 'Selected queued row was not cancelled'
+                Assert (@($grid.Rows | Where-Object {$_.Tag -and $_.Tag.SoThung -eq '139'}).Count -eq 0) 'Completed row was not removed from the queue'
                 Assert ($script:cancelTest.MaxWorkers -eq 1) 'Queue never observed exactly one active worker'
                 $records=@(Get-CenmBoxHistory)
                 Assert ($records.Count -eq 3 -and @($records|Where-Object State -eq cancelled).Count -eq 2) 'Cancelled or completed history absent/duplicated'
+                Assert (@($records|Where-Object {$_.BoxNumber -eq '139' -and $_.State -eq 'completed'}).Count -eq 1) 'Unselected queued row did not finish after cancellation'
                 Assert (@($records|Where-Object{$_.BoxNumber -eq '137' -and $_.Uploaded -eq 1}).Count -eq 1) 'Confirmed cancelled-file count lost'
                 $bitmap=New-Object Drawing.Bitmap($ctx.Form.Width,$ctx.Form.Height);try{$ctx.Form.DrawToBitmap($bitmap,[Drawing.Rectangle]::new(0,0,$ctx.Form.Width,$ctx.Form.Height));$bitmap.Save((Join-Path $script:cancelTest.Root 'cancelled.png'))}finally{$bitmap.Dispose()}
                 $script:cancelTest.Phase=3;$cancelUiTimer.Stop();$ctx.Form.Close()

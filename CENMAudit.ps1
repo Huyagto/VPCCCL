@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory)][ValidateRange(1900,9999)][int]$FromYear,
     [Parameter(Mandatory)][ValidateRange(1900,9999)][int]$ToYear,
-    [string]$ReportPath = (Join-Path (Get-Location).Path ("CENMAudit-{0:yyyyMMdd-HHmmss}.csv" -f (Get-Date))),
+    [string]$ReportPath,
     [string]$CredentialPath,
     [switch]$ReadCredentialFromStdin,
     [switch]$ReadRetrySelectionFromStdin,
@@ -15,6 +15,9 @@ param(
 $ErrorActionPreference = 'Stop'
 if ([Console]::IsOutputRedirected) { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
 if ($FromYear -gt $ToYear) { throw 'FromYear must be less than or equal to ToYear.' }
+. (Join-Path $PSScriptRoot 'cenm_audit.ps1')
+$env:CENM_DATA_DIR = Get-CenmAuditDataDirectory
+if ([string]::IsNullOrWhiteSpace($ReportPath)) { $ReportPath = New-CenmAuditReportPath }
 $report = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReportPath)
 if (Test-Path -LiteralPath $report) { throw "Report already exists: $report" }
 if ($SignOnly) { $SignWithToken = $true }

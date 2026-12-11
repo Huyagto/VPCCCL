@@ -1,4 +1,4 @@
-﻿# VPCCCL - CENM Scan
+# VPCCCL - CENM Scan
 
 Ứng dụng Windows chọn nhiều thùng hồ sơ và upload PDF lên CENM theo Số CC.
 
@@ -6,7 +6,7 @@
 
 - Mở bản EXE mới nhất trong `dist`, nhập tài khoản/mật khẩu trên client.
 - Để thêm nhanh, bấm **Chọn nhiều thùng**, chọn thư mục cha rồi tích vào các thư mục THÙNG muốn thêm. Có nút **Chọn tất cả / Bỏ chọn**; không cần nhập số thùng. Chương trình kiểm tra toàn bộ thư mục/PDF trước khi tạo các dòng; tối đa 200 thùng mỗi lần. Vẫn có thể bấm từng dòng để chọn một thùng.
-- Sau khi chọn nhiều, chương trình tiếp tục theo dõi thư mục cha. Thư mục `THÙNG ...` được tạo hoặc đổi tên mới sẽ được phát hiện; app chờ PDF ổn định khoảng 10 giây rồi tự thêm và tự xếp hàng. Các thư mục đã tồn tại trước lúc bật theo dõi không bị tự thêm ngoài danh sách đã chọn.
+- Có thể chọn thư mục ngày để quét tất cả nhóm bên dưới. **Kiểm tra thùng còn sót** đối chiếu các thùng với lịch sử trên máy. Khi theo dõi thư mục ngày, app phát hiện thùng mới trong cả nhóm có sẵn và nhóm mới, chờ PDF ổn định khoảng 10 giây rồi tự xếp hàng. Với thùng đã có từ trước, dùng **Kiểm tra thùng còn sót** để chọn thùng cần xếp hàng.
 - Sau khi chọn, bấm **Bắt đầu** riêng tại dòng muốn chạy hoặc bấm **Xếp hàng** các dòng còn lại.
 - Trạng thái hiển thị ngay trong cột **Thao tác**; rê chuột để xem chi tiết.
 - Cột **STT** đánh số các dòng. Tích cột **Chọn**, rồi bấm **Bắt đầu đã chọn** để xếp hàng nhiều thùng hoặc **Hủy đã chọn** để hủy nhiều thùng đang chạy/đang chờ. Có nút **Chọn tất cả / Bỏ chọn**; thùng không được tích giữ nguyên trạng thái. Các thùng vẫn chạy tuần tự theo thứ tự danh sách.
@@ -21,7 +21,11 @@
 
 ## Kiểm tra hồ sơ với CENMAudit
 
-Mở ứng dụng riêng `dist/CENMAudit-v1.3.53.exe` trên Windows. Báo cáo mặc định lưu tại `E:\CENMAudit\BaoCao`, với tên mới cho mỗi lượt. Nếu ổ E không dùng được, ứng dụng dùng thư mục Documents. Nhập tài khoản và mật khẩu CENM, chọn **Từ năm**, **Đến năm** rồi chọn **Chỉ ký Token (TC)** để ký hoặc **Đối chiếu PDF** để kiểm tra nội dung.
+Mở ứng dụng riêng `dist/CENMAudit-v1.3.57.exe` trên Windows. Báo cáo và lịch sử mặc định lưu tại `CENMAudit\BaoCao` cạnh thư mục `dist` (hiện tại là `Z:\VPCCCL\CENMAudit\BaoCao`), với tên mới cho mỗi lượt. Kết quả đối chiếu PDF và hồ sơ đã ký được ghi nhớ trong `CENMAudit\checks-*.jsonl` theo tài khoản. Nhập tài khoản và mật khẩu CENM, chọn **Từ năm**, **Đến năm** rồi chọn **Chỉ ký Token (TC)** để ký hoặc **Đối chiếu PDF** để kiểm tra nội dung.
+
+Bản app này có sẵn báo cáo `CENMAudit-20261208-125629.csv` gồm 79 hồ sơ. Khi mở lần đầu, app đưa báo cáo vào thư mục lịch sử; mở **Lịch sử kiểm tra** để xem, lọc và chọn hồ sơ chạy lại. **Nhập CSV vào lịch sử…** kiểm tra và chép CSV cũ vào cùng thư mục, giữ lại khi đóng/mở app và khi tệp nguồn chuyển chỗ. Nhập lại cùng nội dung không tạo bản trùng; báo cáo trùng tên nhưng khác nội dung được lưu với tên mới. Danh sách giữ toàn bộ báo cáo đã lưu và tải thêm khi cần.
+
+Audit tự xác định thư mục dữ liệu theo vị trí EXE, không dùng lịch sử trong AppData ổ C hoặc tự tìm báo cáo trong Documents/ổ E. Có thể đặt `CENM_AUDIT_DATA_DIR` để chỉ định thư mục dữ liệu khác. Chạy `CENMAudit.ps1` từ mã nguồn cũng dùng `CENMAudit\BaoCao` trong thư mục dự án theo mặc định. Thông tin đăng nhập và PIN được mã hóa riêng theo tài khoản Windows.
 
 Khi chọn **Chỉ ký Token (TC)**, đặt **Phần ký** từ 1 đến 12, mặc định 12. Với 12 phần, mỗi phần xử lý một tháng. Audit chạy lần lượt, mỗi lúc một Chrome, rồi gộp kết quả thành một CSV. Chrome mặc định ẩn khi chạy theo từng phần. Dùng nút Xem để mở kết quả và Chrome của tháng đó, rồi bấm Ẩn để thu gọn. Audit có thể nhập PIN đã cung cấp khi xác định được hộp thoại Viettel.
 
@@ -45,7 +49,7 @@ Nếu hộp thoại Viettel đang mở mà app chưa nhận diện, chọn ô PI
 
 App tự đăng nhập và quét từng năm từ 01/01 đến 31/12. Cửa sổ hiển thị hồ sơ đang xử lý, số trên CENM và số đọc được trong từng PDF. Khi hoàn tất, bấm **Mở báo cáo**. Nút **Dừng** kết thúc lượt kiểm tra và giữ phần CSV đã ghi. Dòng `PERIOD_ERROR` trong CSV đánh dấu khoảng ngày chưa kiểm tra hết.
 
-Mở **Lịch sử kiểm tra** để chọn báo cáo gần đây hoặc bấm **Chọn CSV cũ…**. Sau lượt ký, chọn **Đối chiếu PDF** trên màn hình chính rồi lọc **Chưa đối chiếu PDF** trong lịch sử. Đánh dấu các hồ sơ cần xử lý rồi bấm **Chạy lại hồ sơ đã chọn**. Các bộ lọc khác gồm **Chưa có tệp đính kèm**, **Chưa đọc được PDF** và **Chưa kiểm tra xong**. Ứng dụng tìm đúng ID hồ sơ trong các tháng liên quan, kiểm tra danh sách tệp hiện tại trên CENM và ghi ra CSV mới. Hồ sơ vẫn chưa tìm thấy được ghi là `RETRY_PENDING` để có thể chọn lại sau.
+Mở **Lịch sử kiểm tra** để chọn báo cáo gần đây hoặc bấm **Nhập CSV vào lịch sử…**. Sau lượt ký, chọn **Đối chiếu PDF** trên màn hình chính rồi lọc **Chưa đối chiếu PDF** trong lịch sử. Đánh dấu các hồ sơ cần xử lý rồi bấm **Chạy lại hồ sơ đã chọn**. Các bộ lọc khác gồm **Chưa có tệp đính kèm**, **Chưa đọc được PDF** và **Chưa kiểm tra xong**. Ứng dụng tìm đúng ID hồ sơ trong các tháng liên quan, kiểm tra danh sách tệp hiện tại trên CENM và ghi ra CSV mới. Hồ sơ vẫn chưa tìm thấy được ghi là `RETRY_PENDING` để có thể chọn lại sau.
 
 Chế độ **Đối chiếu PDF** dùng lại kết quả khớp hoặc sai số đã lưu cho cùng tài khoản, ID hồ sơ, ID tệp và số công chứng CENM. Số PDF đã lưu được ghi với `Source=CACHE` trong chi tiết từng tệp. Tệp đã ký vẫn được đọc khi chưa có kết quả đối chiếu lưu. Chọn **Chạy lại hồ sơ đã chọn** trong lịch sử để đọc lại PDF.
 
@@ -65,7 +69,7 @@ Khi cách đọc thông thường thiếu số, ứng dụng có thể định v
 
 Khi các cách cắt hàng số cho kết quả mâu thuẫn, ứng dụng đọc lại ở hai độ phân giải. Kết quả chỉ được chọn nếu có đúng một số được xác nhận ở cả hai độ phân giải và cả hai chiều cao cắt. Nếu tệp chưa tải thành công, ứng dụng mở lại hồ sơ và thử tải thêm một lần.
 
-Bộ mẫu `cenm_audit_ocr_forms.json` đi kèm ứng dụng lưu các nhãn, mã biểu mẫu và cách đọc dấu số đã kiểm chứng. Khi chưa tìm được số, ứng dụng thử định vị lại biểu mẫu ở các độ phân giải khác và yêu cầu hai lần đọc vùng số thống nhất. Có thể bổ sung mã biểu mẫu của văn phòng bằng cách tạo `%LOCALAPPDATA%\CENMAudit\ocr-forms.local.json` với trường `formCodes`, ví dụ `{"formCodes":["VPCC-SCC"]}`. Chỉ lưu mã biểu mẫu in trên trang trong tệp này. Không cần lưu PDF hay số công chứng vào bộ mẫu.
+Bộ mẫu `cenm_audit_ocr_forms.json` đi kèm ứng dụng lưu các nhãn, mã biểu mẫu và cách đọc dấu số đã kiểm chứng. Khi chưa tìm được số, ứng dụng thử định vị lại biểu mẫu ở các độ phân giải khác và yêu cầu hai lần đọc vùng số thống nhất. Có thể bổ sung mã biểu mẫu của văn phòng bằng cách tạo `CENMAudit\ocr-forms.local.json` với trường `formCodes`, ví dụ `{"formCodes":["VPCC-SCC"]}`. Chỉ lưu mã biểu mẫu in trên trang trong tệp này. Không cần lưu PDF hay số công chứng vào bộ mẫu.
 
 - `NOT_UPLOADED` trong cột `UploadStatus` nghĩa là hồ sơ chưa có tệp lưu.
 - `MATCH` và `MISMATCH` trong cột `ContentStatus` cho biết số đọc được trùng hoặc khác số trên CENM.
@@ -75,7 +79,9 @@ Bộ mẫu `cenm_audit_ocr_forms.json` đi kèm ứng dụng lưu các nhãn, m�
 
 ## Lịch sử
 
-Mỗi lần xử lý một thùng được lưu riêng tại `%LOCALAPPDATA%\CENMScan\history`.
+Scan đọc và ghi lịch sử tại `CENMScan-backup\history` trong thư mục ứng dụng (hiện tại là `Z:\VPCCCL\CENMScan-backup\history`), dùng ngay các bản ghi có sẵn tại đây.
+Khi mở EXE trong `dist`, ứng dụng lấy thư mục `CENMScan-backup` ở thư mục cha của `dist`; khi chạy mã nguồn, lấy thư mục cạnh `cenm_history.ps1`.
+Không tự lấy lịch sử từ ổ C hoặc đường dẫn ổ Y cũ. Có thể chỉ định thư mục khác bằng biến môi trường `CENM_HISTORY_DIR`.
 Lịch sử gồm số thùng, thư mục, thời gian bắt đầu/kết thúc, số PDF và kết quả.
 Chỉ ghi **Hoàn tất** sau khi upload và kiểm tra thành công. Lỗi giữ lại số PDF đã lưu;
 phiên bị tắt đột ngột hiển thị **Bị gián đoạn**. Chạy lại cùng thùng tạo bản ghi mới.
@@ -83,19 +89,47 @@ Lần hủy được ghi là **Đã hủy**. Nếu mất kết nối đúng lúc
 trạng thái là **Đã hủy (chưa xác nhận)** và nút chạy lại bị khóa để tránh gửi trùng.
 Các lần chạy từ bản có tính năng lịch sử sẽ tự động được ghi nhận; báo cáo cũ không tự nhập vào.
 
-Dữ liệu JSON nằm trên máy và tài khoản Windows hiện tại, giữ lại khi đổi bản EXE.
-Không cần cài database. Nếu cần lịch sử dùng chung giữa nhiều máy, có thể bổ sung database tập trung.
+Dữ liệu JSON giữ lại khi đổi bản EXE. Các lượt chạy mới tiếp tục ghi vào cùng thư mục lịch sử.
+Không cần cài database. Các máy truy cập cùng thư mục này dùng chung các bản ghi lịch sử.
 Không lưu mật khẩu trong lịch sử; tùy chọn ghi nhớ đăng nhập dùng mã hóa Windows riêng.
+
+## Bỏ qua PDF đã lưu và kiểm tra hồ sơ đã ký
+
+Scan **1.1.45** đối chiếu tên PDF, loại văn bản và dấu hiệu đã lưu trên CENM trước khi gửi. PDF hợp lệ đã có được bỏ qua; nhóm `_1`, `_2` đầy đủ cũng được nhận diện. Nếu đã có tệp nhưng chưa xác minh đúng, app báo kiểm tra và không xóa, không tải lại hay ghi đè tệp cũ. Nếu CENM báo trùng sau bước đối chiếu, app vẫn chọn **Không đồng ý** và xác minh lại.
+
+Lỗi `Replace` khi lưu lịch sử không phải thao tác thay PDF trên CENM. Lịch sử mới được ghi thành snapshot riêng rồi mới công bố; không cần thay thế hoặc xóa file lịch sử đang bị khóa. App chỉ hiển thị bản cập nhật hợp lệ mới nhất của mỗi lượt, kể cả khi file cũ chưa dọn được. Khi sao lưu/di chuyển, giữ nguyên toàn bộ thư mục lịch sử.
+
+Audit **1.3.57** tối ưu **Chỉ ký Token (TC)** cho hồ sơ đã ký: đọc các dấu TC trong một lượt từ bảng tệp, bỏ qua thao tác chọn/ký lại từng tệp đã được xác nhận. Hồ sơ đã lưu đủ chữ ký theo đúng tài khoản được bỏ qua ngay từ danh sách ở lượt sau. Lần đọc hồ sơ mới tránh ép tải lại lần hai khi đã theo dõi được yêu cầu tải đúng dòng và trang đã ổn định; thiếu bằng chứng sẽ dùng cách kiểm tra đầy đủ. Chọn chạy lại từ lịch sử khi tệp trên CENM đã thay đổi. `SIGNED_GRID` và `SIGNED_CACHE` trong `AttachmentChecks.Source` cho biết nguồn xác nhận; `AUDIT_DOSSIER_TIMING` trong log ghi thời gian xử lý.
+
+## Danh sách dài và tải thêm
+
+Scan **1.1.44** và Audit **1.3.56** chỉ tải **50 dòng lịch sử** ban đầu. Cuộn tới cuối hoặc bấm **Xem thêm** để tải phần kế tiếp. Đọc tệp và lọc lịch sử chạy ở nền; đổi bộ lọc sẽ hủy yêu cầu cũ. Bộ lọc vẫn tìm trên toàn bộ lịch sử, kể cả phần chưa mở. Lịch sử Scan ưu tiên các bản ghi vừa cập nhật.
+
+Danh sách báo cáo Audit thêm **20 báo cáo** mỗi lần; không bỏ các báo cáo còn lại. Tên tệp dài được rút gọn trong bảng, nhấp đúp hồ sơ để xem nội dung đầy đủ. Tích chọn được giữ khi tải thêm và đổi bộ lọc; **Chọn phần đã tải** chỉ chọn các dòng đang có trong bảng, **Bỏ chọn** xóa toàn bộ lựa chọn.
+
+Danh sách thùng còn sót của Scan hiện **50 thùng** mỗi lần. Chi tiết nhật ký phiên ký Audit ban đầu hiện **100 dòng gần nhất**; bấm **100 dòng trước** hoặc **Mới nhất** để xem phần cần đọc. Khi đang xem trang nhật ký cũ, tiến độ mới không kéo màn hình về cuối.
+
+## Di chuyển ứng dụng và dữ liệu
+
+Từ Scan **1.1.43** và Audit **1.3.55**, dữ liệu ứng dụng mặc định lưu cạnh thư mục `dist`:
+
+- `CENMScan-backup`: lịch sử Scan, tài khoản đã mã hóa, cấu hình, hàng đợi, log, driver và các tệp chạy được giải nén từ EXE.
+- `CENMAudit`: báo cáo, bộ nhớ kiểm tra, tài khoản/PIN đã mã hóa, trạng thái Token, log, driver và worker.
+- Mỗi ứng dụng có thư mục `temp` riêng cho Chrome, PDF tải xuống và tệp biên dịch tạm. Hồ sơ Chrome được dọn sau khi đóng phiên.
+
+Đóng ứng dụng trước khi di chuyển. Chép cùng lúc `dist`, `CENMScan-backup` và `CENMAudit` sang cùng một thư mục cha mới rồi mở EXE trong `dist`. Ứng dụng tự lấy đường dẫn theo vị trí mới, không cần AppData hoặc thư mục Temp cũ trên ổ C. Chrome, PowerShell và phần mềm USB Token vẫn dùng bản đã cài trên Windows.
+
+Tài khoản và PIN vẫn mã hóa bằng Windows. Khi đổi máy hoặc tài khoản Windows, cần nhập lại và chọn ghi nhớ; lịch sử và báo cáo vẫn dùng được. Không đổi sang lưu mật khẩu/PIN dạng văn bản.
 
 ## Build và kiểm tra
 
 `powershell -ExecutionPolicy Bypass -File release/build.ps1`
 
-Version hiện tại: **1.1.39**, sửa trực tiếp trên mã nguồn khớp EXE **v1.1.2**.
+Version hiện tại: **1.1.45**, sửa trực tiếp trên mã nguồn khớp EXE **v1.1.2**.
 Giữ giao diện, Chrome chạy ẩn, nút Xem Chrome / Ẩn Chrome và lịch sử của bản đó.
 Không thêm bước OCR/review nội dung PDF; vẫn đối chiếu Số CC và xác nhận file đã lưu trên CENM như v1.1.2.
 Sửa file `VERSION` theo dạng `major.minor.patch`
-khi phát hành. Build tự đặt tên `CENMScan-v1.1.39.exe` và đồng bộ version
+khi phát hành. Build tự đặt tên `CENMScan-v1.1.45.exe` và đồng bộ version
 trong thuộc tính EXE, tiêu đề client và file SHA256 đi kèm.
 
 Các kiểm tra ở thư mục `tests` dùng dữ liệu mô phỏng, không upload lên CENM thật.
@@ -116,7 +150,7 @@ Nếu còn PDF chưa khớp sau khoảng ngày chính, app dò từng ngày theo
 
 Phục hồi kết nối ưu tiên ngày của hồ sơ đang xử lý và trở lại đúng trang/dòng. Lượt xác minh buộc tải lại hồ sơ, thử đọc lại dữ liệu đính kèm một lần nếu chưa thấy file và bỏ qua hồ sơ không có PDF cần kiểm tra.
 
-Driver dùng chung theo nhánh Chrome trong %LOCALAPPDATA%\CENMScan\drivers. Ưu tiên driver đóng gói sẵn, sau đó driver đã tải; khi Chrome đổi nhánh, dùng danh mục tải gọn. Lỗi chuẩn bị driver hiển thị phiên bản Chrome, bước bị lỗi và địa chỉ tải. Bản 1.1.39 đóng gói driver nhánh 158.0.8127.
+Driver dùng chung theo nhánh Chrome trong CENMScan-backup\drivers. Ưu tiên driver đóng gói sẵn, sau đó driver đã tải; khi Chrome đổi nhánh, dùng danh mục tải gọn. Lỗi chuẩn bị driver hiển thị phiên bản Chrome, bước bị lỗi và địa chỉ tải. Bản 1.1.39 đóng gói driver nhánh 158.0.8127.
 
 Nhận diện văn bản dài CENM tự tách thành tên gốc_1, _2, _3... theo đúng toàn bộ tên PDF gốc và loại VB. Nhóm có ít nhất hai phần liên tiếp từ 1, đều có dấu hiệu lưu được công nhận để bỏ qua upload và xác minh. Nếu đã có phần tách nhưng chưa xác minh được nhóm, app dừng thùng thay vì gửi lại PDF tạo trùng. Không tự xóa các dòng trùng đã có.
 

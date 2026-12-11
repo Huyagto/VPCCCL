@@ -20,6 +20,8 @@ const dossiers = [
  {id:'103',number:'HS3',date:'23/09/2023',cc:'007415',attachments:[{ten:'0014-007415-2023-VB',loai:'VB',id_file:'already-saved',goc:'.pdf',trangthai:'X',bt:'1'}]}
 ];
 window.stats = {uploads:0,deletes:0,pairs:[]};
+// Test setup only: simulate an operator resolving the deliberately wrong attachment.
+window.resolveWrongAttachmentFixture = () => { dossiers[0].attachments = []; };
 window.b_so_id=0; window.b_grfiId='ctl00_ContentPlaceHolder1_GR_fi'; window.b_choAct=0;
 let selectedId='', drafts=[], attachmentIndex=0;
 const keys=['ten','loai','id_file','goc','duongdan','trangthai','bt'];

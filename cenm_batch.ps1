@@ -87,7 +87,7 @@ if (label && input && Number(input.value) === arguments[0]) label.textContent = 
 }
 
 function Select-CenmDossierRow {
-    param([string]$SessionId, [string]$RowId, [switch]$ForceReload,
+    param([string]$SessionId, [string]$RowId, [switch]$ForceReload, [switch]$UseObservedLoad,
         [ValidateRange(0,60)][int]$WaitSeconds=10)
     $script = @'
 const grid = document.getElementById('ctl00_ContentPlaceHolder1_GR_lke');
@@ -96,12 +96,33 @@ const row = [...grid.querySelectorAll('tr[hang]')].find(row =>
 if (!row) throw new Error('Dong ho so khong con trong trang hien tai');
 const cell = row.querySelector('[cot="so_hs"]');
 cell.scrollIntoView({block: 'center'});
+if (arguments[1]) {
+    window.__cenmAuditRowRead = {id: arguments[0], observed: false};
+    const original = window.pcchs_hs_P_CHUYEN_HANG;
+    if (typeof original === 'function' && !original.__cenmObservedRead) {
+        const wrapped = function(...args) {
+            const expected = window.__cenmAuditRowRead;
+            const before = window.__cenmActivity?.started;
+            let selectedBefore = String(window.b_so_id);
+            try {
+                if (typeof GridX_Fas_layGtriA === 'function')
+                    selectedBefore = String(GridX_Fas_layGtriA('ctl00_ContentPlaceHolder1_GR_lke', 'so_id') || selectedBefore).trim();
+            } catch (_) { }
+            const result = original.apply(this, args);
+            if (expected && (selectedBefore === expected.id || String(window.b_so_id) === expected.id) && Number.isInteger(before) &&
+                window.__cenmActivity.started > before) expected.observed = true;
+            return result;
+        };
+        wrapped.__cenmObservedRead = true;
+        window.pcchs_hs_P_CHUYEN_HANG = wrapped;
+    }
+}
 return cell;
 '@
     $selected=''
     for($attempt=1;$attempt -le 3;$attempt++){
         Assert-CenmNotCancelled
-        $cell=Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{script=$script;args=@($RowId)}
+        $cell=Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{script=$script;args=@($RowId,[bool]$UseObservedLoad)}
         $elementId=$cell.'element-6066-11e4-a52e-4f735466cecf'
         if(-not $elementId){throw 'Khong lay duoc o ho so de chon dong.'}
         try { $null=Invoke-WebDriver POST "/session/$SessionId/element/$elementId/click" @{} }
@@ -113,8 +134,15 @@ return cell;
         }
         # Let GridX update its selected row before forcing a server refresh.
         Start-Sleep -Milliseconds 600
-        Wait-CenmPageIdle -SessionId $SessionId
-        if($ForceReload -or $attempt -gt 1){
+        $observedLoad=$false
+        if($UseObservedLoad){
+            $observedLoad=[bool](Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
+                script='const read=window.__cenmAuditRowRead; return !!read && read.id===arguments[0] && read.observed && String(window.b_so_id)===arguments[0];';args=@($RowId)
+            })
+        }
+        if($observedLoad){Wait-CenmPageIdle -SessionId $SessionId -ConfirmedSigningRefresh}
+        else{Wait-CenmPageIdle -SessionId $SessionId}
+        if(($ForceReload -and -not $observedLoad) -or $attempt -gt 1){
             $null=Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
                 script='if(window.b_choAct) clearTimeout(window.b_choAct); pcchs_hs_P_CHUYEN_HANG(0); return true;';args=@()
             }
@@ -127,7 +155,7 @@ return cell;
             $selected=Invoke-WebDriver POST "/session/$SessionId/execute/sync" @{
                 script='return typeof b_so_id !== "undefined" ? String(b_so_id) : "";';args=@()
             }
-            if($selected -eq $RowId){return}
+            if($selected -eq $RowId){if($UseObservedLoad){return $observedLoad};return}
             Start-Sleep -Milliseconds 500
         }while((Get-Date) -lt $deadline)
         Write-CenmLog 'DOSSIER_SELECTION_RETRY' @{Expected=$RowId;Actual=$selected;Attempt=$attempt}
@@ -621,7 +649,6 @@ function Invoke-CenmResumableUpload {
             if ((Get-CenmCCKey $selectedCC) -ne $ExpectedSoCC) { throw 'So CC thay doi; khong gui file.' }
             Click-CenmNotarizationTab -SessionId $SessionId
             Assert-CenmNotCancelled
-            Remove-CenmIncorrectAttachments -SessionId $SessionId -RowId $Row.Id -FilePath $File.FullName -ExpectedSoCC $ExpectedSoCC
             # Always inspect server data before sending. This prevents the normal
             # (non-reconnect) path from opening CENM's overwrite-file warning.
             $check = Get-CenmAttachmentVerification -SessionId $SessionId -RowId $Row.Id -FilePath $File.FullName
@@ -634,6 +661,10 @@ function Invoke-CenmResumableUpload {
             if($check.splitFound){
                 Write-CenmLog 'UPLOAD_BLOCKED_EXISTING_PARTS' @{RowId=$Row.Id;File=$File.FullName;Parts=$check.partCount}
                 throw 'CENM da co cac phan _1, _2... cua PDF nay nhung chua xac minh du bo phan da luu. Khong upload lai de tranh tao trung; hay kiem tra tep dinh kem.'
+            }
+            if($check.found -or @($check.wrongNames).Count -gt 0){
+                Write-CenmLog 'UPLOAD_BLOCKED_EXISTING_ATTACHMENT' @{RowId=$Row.Id;File=$File.FullName;WrongNames=@($check.wrongNames)}
+                throw 'Ho so da co tep dinh kem nhung chua xac nhan dung PDF. Khong xoa, khong ghi de va khong upload lai; hay kiem tra tep tren CENM.'
             }
             Set-CenmAttachmentName -SessionId $SessionId -RowId $Row.Id -FilePath $File.FullName
             $sendResult=Send-CenmDossierFile -SessionId $SessionId -RowId $Row.Id -FilePath $File.FullName -ExpectedSoCC $ExpectedSoCC

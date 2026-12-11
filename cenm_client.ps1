@@ -3,7 +3,7 @@
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
     . (Join-Path $PSScriptRoot 'cenm_client_rows.ps1')
     [Windows.Forms.Application]::EnableVisualStyles()
-    $root = if($env:CENM_DATA_DIR){$env:CENM_DATA_DIR}else{Join-Path $env:LOCALAPPDATA 'CENMScan'}
+    $root = Get-CenmDataDirectory
     $null = New-Item -ItemType Directory -Path $root -Force
     $savedPath = Join-Path $root 'credentials.xml'
     $editionTitle='';$editionMessage='';$editionSlug=''
@@ -276,17 +276,18 @@
     }
     $watchRoot = {
         param([string]$FolderRoot)
-        $fullRoot=[IO.Path]::GetFullPath($FolderRoot).TrimEnd('\')
+        $fullRoot=[IO.Path]::GetFullPath($FolderRoot)
+        if($fullRoot.Length -gt [IO.Path]::GetPathRoot($fullRoot).Length){$fullRoot=$fullRoot.TrimEnd('\')}
         if($state.WatchRoots.ContainsKey($fullRoot)){return}
         $known=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-        foreach($directory in @(Get-ChildItem -LiteralPath $fullRoot -Directory -ErrorAction Stop)){$null=$known.Add([IO.Path]::GetFullPath($directory.FullName))}
         $signatures=@{}
-        foreach($directory in @(Get-ChildItem -LiteralPath $fullRoot -Directory)){
-            $signatures[$directory.FullName]=((Get-ChildItem -LiteralPath $directory.FullName -Filter '*.pdf' -File | Sort-Object Name | ForEach-Object {$_.Name+':'+$_.Length+':'+$_.LastWriteTimeUtc.Ticks}) -join '|')
+        foreach($directory in @(Get-CenmBoxDirectories -Root $fullRoot)){
+            $null=$known.Add($directory.FullName)
+            $signatures[$directory.FullName]=((Get-ChildItem -LiteralPath $directory.FullName -Filter '*.pdf' -File -ErrorAction Stop | Sort-Object Name | ForEach-Object {$_.Name+':'+$_.Length+':'+$_.LastWriteTimeUtc.Ticks}) -join '|')
         }
         $state.WatchRoots[$fullRoot]=@{Root=$fullRoot;Known=$known;Signatures=$signatures;Candidates=@{};LastErrorAt=[datetime]::MinValue}
         $watchPath.Text='Thư mục theo dõi: '+(($state.WatchRoots.Keys | Sort-Object) -join '; ')
-        $note.Text=if($editionSlug -eq 'Kiet'){'Kiệt đang canh thư mục; có THÙNG mới Kiệt tự xếp hàng nha!'}else{'Đang theo dõi thư mục cha; THÙNG mới sẽ tự vào hàng chờ.'}
+        $note.Text=if($editionSlug -eq 'Kiet'){'Kiệt đang canh cả thư mục con; có THÙNG mới Kiệt tự xếp hàng nha!'}else{'Đang theo dõi cả thư mục con; THÙNG mới sẽ tự vào hàng chờ.'}
     }
     $addBoxes = {
         param([string]$FolderRoot,[string]$Selection,[string[]]$Paths=@())
@@ -334,21 +335,22 @@
         if(-not $Force -and ($now-$state.LastWatchScan).TotalSeconds -lt 3){return}
         $state.LastWatchScan=$now
         foreach($watch in @($state.WatchRoots.Values)){
-            try{$directories=@(Get-ChildItem -LiteralPath $watch.Root -Directory -ErrorAction Stop)}
+            try{$directories=@(Get-CenmBoxDirectories -Root $watch.Root)}
             catch{if(($now-$watch.LastErrorAt).TotalSeconds -ge 30){Write-CenmLog 'WATCH_ROOT_UNAVAILABLE' @{Root=$watch.Root;Error=(Get-CenmErrorText $_)};$watch.LastErrorAt=$now};continue}
             foreach($directory in $directories){
                 $path=[IO.Path]::GetFullPath($directory.FullName)
                 if($state.Dismissed.ContainsKey($path)){continue}
-                $newFolder=$watch.Known.Add($path)
                 $plain=($directory.Name.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}','')
                 if($plain -match '^THUNG\s+0*(\d+)(?=\s|[-_(]|$)'){$number=([string]$Matches[1]).TrimStart('0')}
                 else{continue}
                 if(-not $number){$number='0'}
-                $signature=((Get-ChildItem -LiteralPath $path -Filter '*.pdf' -File | Sort-Object Name | ForEach-Object {$_.Name+':'+$_.Length+':'+$_.LastWriteTimeUtc.Ticks}) -join '|')
+                try{$signature=((Get-ChildItem -LiteralPath $path -Filter '*.pdf' -File -ErrorAction Stop | Sort-Object Name | ForEach-Object {$_.Name+':'+$_.Length+':'+$_.LastWriteTimeUtc.Ticks}) -join '|')}
+                catch{continue}
+                $newFolder=$watch.Known.Add($path)
                 if(-not $newFolder -and $watch.Signatures[$path] -eq $signature){continue}
                 $watch.Signatures[$path]=$signature
                 if($watch.Candidates.ContainsKey($path)){continue}
-                $watch.Candidates[$path]=@{Path=$path;Number=$number;LastSignature='';LastChanged=$now;LastAttempt=[datetime]::MinValue;LastError=''}
+                $watch.Candidates[$path]=@{Path=$path;Number=$number;NewFolder=$newFolder;LastSignature='';LastChanged=$now;LastAttempt=[datetime]::MinValue;LastError=''}
                 Write-CenmLog 'WATCH_NEW_BOX_DETECTED' @{Root=$watch.Root;Path=$path;Number=$number}
             }
             foreach($path in @($watch.Candidates.Keys)){
@@ -363,6 +365,12 @@
                 if($candidate.LastError -and ($now-$candidate.LastAttempt).TotalSeconds -lt 30){continue}
                 $candidate.LastAttempt=$now
                 try{
+                    $nameKey=Get-CenmBoxNameKey -Folder $path
+                    $copies=@($grid.Rows|Where-Object{$_.Tag -and [IO.Path]::GetFullPath([string]$_.Tag.Path) -ne $path -and (Get-CenmBoxNameKey -Name $_.Tag.Name -Folder $_.Tag.Path) -eq $nameKey})
+                    if($copies.Count -or ($candidate.NewFolder -and @(Get-CenmBoxHistory | Where-Object {$_.State -eq 'completed' -and (Get-CenmBoxNameKey -Name $_.Name -Folder $_.Folder) -eq $nameKey}).Count)){
+                        $watch.Candidates.Remove($path)
+                        continue
+                    }
                     $row=@($grid.Rows|Where-Object{$_.Tag -and [IO.Path]::GetFullPath([string]$_.Tag.Path) -eq $path})|Select-Object -First 1
                     if($row){
                         if([string]$row.Cells['Status'].Value -in @('Đang xử lý','Đang chờ','Đang hoàn tất','Đang hủy','Đã hủy (chưa xác nhận)')){continue}
@@ -406,7 +414,7 @@
     }
     $changeWatch.Add_Click({
         $picker=New-Object Windows.Forms.FolderBrowserDialog
-        $picker.Description='Chọn thư mục chứa các THÙNG để theo dõi'
+        $picker.Description='Chọn thư mục ngày hoặc thư mục nhóm để theo dõi cả các thư mục con'
         if($state.WatchRoots.Count -eq 1){$picker.SelectedPath=@($state.WatchRoots.Keys)[0]}
         try{if($picker.ShowDialog($form) -eq 'OK'){& $setWatchRoot $picker.SelectedPath}}catch{& $showClientError $_}finally{$picker.Dispose()}
     })
@@ -420,7 +428,9 @@
             $items=@(Get-CenmFolderInventory -Roots $roots -Rows @($grid.Rows))
             if($items.Count -eq 0){$null=[Windows.Forms.MessageBox]::Show($form,'Không có thùng còn sót trong thư mục đang theo dõi.','CENM');return}
             $chosen=@(Show-CenmPendingBoxes -Owner $form -Items $items)
+            $chosenNames=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
             foreach($item in $chosen){
+                if(-not $chosenNames.Add((Get-CenmBoxNameKey -Name $item.Name))){continue}
                 $row=@($grid.Rows | Where-Object {$_.Tag -and [IO.Path]::GetFullPath($_.Tag.Path) -eq $item.Path}) | Select-Object -First 1
                 if(-not $row){$null=& $addBoxes -FolderRoot $item.Root -Paths @($item.Path);$row=@($grid.Rows | Where-Object {$_.Tag -and [IO.Path]::GetFullPath($_.Tag.Path) -eq $item.Path}) | Select-Object -First 1}
                 if([string]$row.Cells['Status'].Value -in @('Đang xử lý','Đang chờ','Đang hoàn tất','Đang hủy','Đã hủy (chưa xác nhận)')){continue}
@@ -436,7 +446,7 @@
     })
     $bulk.Add_Click({
         $picker=New-Object Windows.Forms.FolderBrowserDialog
-        $picker.Description='Chọn thư mục cha đang chứa nhiều thư mục THÙNG'
+        $picker.Description='Chọn thư mục ngày hoặc thư mục nhóm để tìm THÙNG bên trong'
         try{
             if($picker.ShowDialog($form) -ne 'OK'){return}
             $folder=Get-Item -LiteralPath $picker.SelectedPath
