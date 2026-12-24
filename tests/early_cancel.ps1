@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 function Assert($Value,$Message){if(-not $Value){throw $Message}}
 $oldData=$env:CENM_DATA_DIR;$oldCancel=$env:CENM_CANCEL_FILE;$oldLog=$env:CENM_LOG_DIR;$oldRun=$env:CENM_RUN_LOG
@@ -13,7 +13,7 @@ $queue=Join-Path $testRoot 'queue.xml';$login=Join-Path $testRoot 'login.xml';$s
 try{
     $env:CENM_DATA_DIR=$testRoot;$env:CENM_CANCEL_FILE=$cancel;$env:CENM_LOG_DIR=(Join-Path $testRoot 'logs');$env:CENM_RUN_LOG=''
     $driverBefore=@(Get-Process chromedriver -ErrorAction SilentlyContinue|ForEach-Object Id)
-    & (Join-Path $root 'click_login.ps1') -QueuePath $queue -CredentialPath $login -StatusPath $status
+    & (Join-Path $root 'legacy/cenm/click_login.ps1') -QueuePath $queue -CredentialPath $login -StatusPath $status
     Assert ([IO.File]::Exists($status)) 'Early cancellation did not write status'
     $result=[IO.File]::ReadAllText($status)|ConvertFrom-Json
     Assert ($result.State -eq 'cancelled') 'Early cancellation was not classified as cancelled'

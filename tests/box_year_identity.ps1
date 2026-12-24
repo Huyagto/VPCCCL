@@ -1,7 +1,7 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_dates.ps1')
-. (Join-Path $root 'cenm_history.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_dates.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_history.ps1')
 $testRoot=Join-Path $env:TEMP ('cenm-years-'+[guid]::NewGuid().ToString('N'))
 $boxes=@()
 foreach($year in @(2020,2023)){

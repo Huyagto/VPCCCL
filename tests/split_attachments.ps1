@@ -1,7 +1,7 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_runtime.ps1')
-. (Join-Path $root 'cenm_batch.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_runtime.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_batch.ps1')
 $driver=Get-ChildItem (Join-Path $root '.cenm-driver') -Filter chromedriver.exe -Recurse | Sort-Object @{Expression={[version]$_.Directory.Parent.Name};Descending=$true} | Select-Object -First 1
 $listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
 $listener.Start();$port=$listener.LocalEndpoint.Port;$listener.Stop()

@@ -1,6 +1,6 @@
 ﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_audit.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_audit.ps1')
 function Assert($Condition,$Message){if(-not $Condition){throw $Message}}
 function Wait-AuditHistory($Dialog,$Type){
     $deadline=[datetime]::UtcNow.AddSeconds(10)
@@ -14,7 +14,7 @@ try {
     $env:CENM_AUDIT_DATA_DIR=$null
     $env:CENM_DATA_DIR=Join-Path $env:LOCALAPPDATA 'CENMAudit'
     Assert ((Get-CenmAuditDataDirectory) -eq (Join-Path $root 'CENMAudit')) 'Source Audit history still depends on AppData'
-    $exe=Join-Path $root 'dist\CENMAudit-v1.3.57.exe'
+    $exe=Join-Path $root 'dist\CENMAudit-v1.8.2.exe'
     $assembly=[Reflection.Assembly]::LoadFrom($exe)
     $storeType=$assembly.GetType('AuditHistoryStore')
     $instanceFlags=[Reflection.BindingFlags]'NonPublic,Instance'
@@ -38,8 +38,8 @@ try {
     $rows=$read.Invoke($null,@([string]$seedPath))
     Assert ($rows.Count -eq 79) 'Bundled report did not expose all 79 dossiers in app history'
     $category=$assembly.GetType('AuditHistoryRow').GetField('Category',$instanceFlags)
-    $pending=@($rows | Where-Object {$category.GetValue($_) -eq 'Chưa đối chiếu PDF'})
-    Assert ($pending.Count -eq 78) 'Imported report lost the pending PDF filter'
+    $pending=@($rows | Where-Object {$null -eq $category.GetValue($_)})
+    Assert ($pending.Count -eq 78) 'Legacy signed records were incorrectly treated as pending PDF work'
     $null=$seed.Invoke($store,@($assembly))
     Assert (@($recent.Invoke($store,$null)).Count -eq 1) 'Opening the app twice duplicated bundled history'
 
@@ -97,16 +97,16 @@ try {
         $filter=$dialogType.GetField('filter',$instanceFlags).GetValue($dialog)
         $more=$dialogType.GetField('moreRows',$instanceFlags).GetValue($dialog)
         Wait-AuditHistory $dialog $dialogType
-        Assert ($grid.Rows.Count -eq 50) 'App history eagerly loaded the whole report'
+        Assert ($grid.Rows.Count -eq 50) 'Default all-history did not page signed records'
+        $filter.SelectedIndex=0
+        Wait-AuditHistory $dialog $dialogType
+        Assert ($grid.Rows.Count -eq 1) 'Signed legacy records appeared as unfinished work'
+        $filter.SelectedIndex=3
+        Wait-AuditHistory $dialog $dialogType
+        Assert ($grid.Rows.Count -eq 50) 'All-history filter eagerly displayed the whole report'
         $null=$dialogType.GetMethod('LoadNextPage',$instanceFlags).Invoke($dialog,@())
         Wait-AuditHistory $dialog $dialogType
-        Assert ($grid.Rows.Count -eq 79) 'App history screen did not display the bundled dossiers'
-        $filter.SelectedIndex=4
-        Wait-AuditHistory $dialog $dialogType
-        Assert ($grid.Rows.Count -eq 50) 'Filtered history eagerly loaded every matching dossier'
-        $null=$dialogType.GetMethod('LoadNextPage',$instanceFlags).Invoke($dialog,@())
-        Wait-AuditHistory $dialog $dialogType
-        Assert ($grid.Rows.Count -eq 78) 'Pending PDF filter displayed the wrong dossiers'
+        Assert ($grid.Rows.Count -eq 79) 'Legacy report lost dossiers'
         $filter.SelectedIndex=1
         Wait-AuditHistory $dialog $dialogType
         Assert ($grid.Rows.Count -eq 1) 'Missing attachment filter displayed the wrong dossiers'

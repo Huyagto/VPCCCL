@@ -1,9 +1,9 @@
 ﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_runtime.ps1')
-. (Join-Path $root 'cenm_batch.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_runtime.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_batch.ps1')
 $tokens=$null;$errors=$null
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'cenm_webdriver.ps1'),[ref]$tokens,[ref]$errors)
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'legacy/cenm/cenm_webdriver.ps1'),[ref]$tokens,[ref]$errors)
 if($errors.Count){throw ($errors|Out-String)}
 foreach($name in @('Invoke-WebDriver','Close-CenmOwnedChrome','New-CenmOwnedChrome')){
     $node=$ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)

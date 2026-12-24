@@ -1,6 +1,6 @@
 ﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_history.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_history.ps1')
 function Assert($Value,$Message){if(-not $Value){throw $Message}}
 $records=@(
     [pscustomobject]@{BoxNumber='137';Name='THÙNG 137';Folder='Y:\File scan cũ\Đường A [1]';State='completed';Started='2023-09-22T23:59:59+07:00'},

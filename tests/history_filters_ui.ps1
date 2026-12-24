@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-. (Join-Path $root 'cenm_history.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_history.ps1')
 $previous=$env:CENM_DATA_DIR
 $previousHistory=$env:CENM_HISTORY_DIR
 $testRoot=Join-Path $env:TEMP ('cenm-history-filter-ui-'+[guid]::NewGuid().ToString('N'));$env:CENM_DATA_DIR=$testRoot

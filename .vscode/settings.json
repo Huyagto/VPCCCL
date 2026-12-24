@@ -1,0 +1,21 @@
+{
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
+  "files.watcherExclude": {
+    "**/CENMAudit/**": true,
+    "**/CENMScan-backup/**": true,
+    "**/tests/results/**": true,
+    "**/tests/browser-results/**": true,
+    "**/.venv/**": true,
+    "**/.cenm-driver/**": true,
+    "**/office/legacy/**": true
+  },
+  "search.exclude": {
+    "**/CENMAudit/**": true,
+    "**/CENMScan-backup/**": true,
+    "**/tests/results/**": true,
+    "**/tests/browser-results/**": true,
+    "**/.venv/**": true,
+    "**/office/legacy/**": true,
+    "**/dist/**": true
+  }
+}

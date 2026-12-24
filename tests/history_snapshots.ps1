@@ -1,7 +1,7 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_history.ps1')
-Add-Type -Path (Join-Path $root 'CenmHistoryReader.cs') -ReferencedAssemblies System.dll,System.Core.dll,System.Web.Extensions.dll
+. (Join-Path $root 'legacy/cenm/cenm_history.ps1')
+Add-Type -Path (Join-Path $root 'legacy/cenm/CenmHistoryReader.cs') -ReferencedAssemblies System.dll,System.Core.dll,System.Web.Extensions.dll
 function Assert($Condition,$Message){if(-not $Condition){throw $Message}}
 $testRoot=Join-Path $root ('tests\results\history-snapshots-'+[guid]::NewGuid().ToString('N'))
 $folder=Join-Path $testRoot 'THUNG 50'

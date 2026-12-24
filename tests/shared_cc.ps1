@@ -1,7 +1,7 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_runtime.ps1')
-. (Join-Path $root 'cenm_batch.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_runtime.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_batch.ps1')
 $testRoot=Join-Path $env:TEMP ('cenm-shared-cc-'+[guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory -Path $testRoot
 $testRoot=(Get-Item -LiteralPath $testRoot).FullName

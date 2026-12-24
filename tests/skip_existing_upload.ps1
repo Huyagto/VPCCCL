@@ -1,7 +1,7 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_runtime.ps1')
-. (Join-Path $root 'cenm_batch.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_runtime.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_batch.ps1')
 function Assert($Condition,$Message){if(-not $Condition){throw $Message}}
 function Get-CenmSelectedCC {return '000050'}
 function Click-CenmNotarizationTab {}

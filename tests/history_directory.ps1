@@ -1,6 +1,6 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_history.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_history.ps1')
 function Assert($Condition,$Message){if(-not $Condition){throw $Message}}
 $previousHistory=$env:CENM_HISTORY_DIR
 $previousData=$env:CENM_DATA_DIR

@@ -1,6 +1,6 @@
 ﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_history.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_history.ps1')
 function Assert($Condition,$Message){if(-not $Condition){throw $Message}}
 $testRoot=Join-Path $env:TEMP ('cenm-history-'+[guid]::NewGuid().ToString('N'))
 $scanFolder=Join-Path $testRoot 'THÙNG 137'

@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference='Stop'
-. (Join-Path (Split-Path $PSScriptRoot -Parent) 'cenm_history.ps1')
+. (Join-Path (Split-Path $PSScriptRoot -Parent) 'legacy/cenm/cenm_history.ps1')
 $testRoot=Join-Path $env:TEMP ('cenm-inventory-'+[guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory -Path $testRoot
 $records=@()

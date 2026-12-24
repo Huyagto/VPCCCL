@@ -1,6 +1,6 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'cenm_webdriver.ps1'),[ref]$null,[ref]$null)
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'legacy/cenm/cenm_webdriver.ps1'),[ref]$null,[ref]$null)
 $fn=$ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-WebDriver'},$true)
 . ([scriptblock]::Create($fn.Extent.Text))
 $baseUrl='http://127.0.0.1:12345';$Audit=@{SignOnly=$true};$script:CenmActiveSessionId=$null

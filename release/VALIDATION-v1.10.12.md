@@ -1,0 +1,11 @@
+# CENMAudit 1.10.12
+
+Lỗi mới đã xác minh: `20250628159881`, tệp `0014-004737-2025-VB`, YTS Error 3 lúc 13:49:32 ngày 23/12/2026. Cùng phút, nhật ký YTS ghi lỗi SetSigCryptoFromX509: remote server returned (502) Bad Gateway, với TSA https://hcm.cenm.vn/tsa.aspx. Hồ sơ này được CENM xác nhận SIGNED sau khi dịch vụ phục hồi lúc 20:55:03; tổng tháng 06 Signed=793, Failed=0. Lỗi tạm thời bị ứng dụng cũ giữ ở chế độ thử lại thủ công.
+
+Bản mới ghi vị trí cuối nhật ký YTS trước mỗi lần bấm ký. Chỉ đọc phần mới sau vị trí đó, tối đa 128 KiB. Error 3 kèm dấu TSA đúng địa chỉ và lỗi 502/503/504 trong phần mới được đánh dấu TransientSigningFailure. Không dùng lại lỗi cũ, không coi lỗi quyền 403, HTTP lỗi không có TSA hoặc nhật ký thiếu/đã cắt là đủ bằng chứng.
+
+Chỉ khi mọi tệp thất bại trong lượt đều thuộc nhóm tạm thời đã xác minh và không có lỗi kỳ/đọc khác, vòng phục hồi tự chờ tăng dần tối đa 60 giây rồi tiếp tục phần chưa hoàn tất. Giữ nguyên journal, thời gian chờ kết quả lần ký trước, kiểm tra lại TC và đúng tệp trước khi gửi tiếp. Không bỏ dịch vụ dấu thời gian hay sửa tài liệu/chứng thư để né lỗi. Lỗi không đủ bằng chứng vẫn thủ công. Hủy tiếp tục có hiệu lực trong thời gian chờ.
+
+Kiểm thử đạt: audit_tsa_recovery (log mới/cũ, 502/503/504, 403, log thiếu ngữ cảnh, log bị cắt, không ký lặp ngay, bốn vòng phục hồi tự động, hủy); audit_plugin_failure (truyền phân loại qua tệp/kỳ; lỗi thật khác trong cùng lượt chặn tự phục hồi); audit_permission_retry; audit_signing_journal; audit_empty_source_gate; audit_source_payload_dom; audit_completion_retry; audit_service_recovery; audit_retry_controls; audit_single_browser_fallback; cenm_release_resources (phiên bản/SHA256/tài nguyên Audit và Scan). Không cố tình tạo lỗi TSA trên máy chủ thật để thử nghiệm.
+
+37 kiểm thử test_office_*.py đạt. Đã thay bản đang chạy qua Dừng và đợi worker nhả khóa; giữ cấu hình 2025–2026, Resume=true, Brave. Log mới `run-20261223-205839-ea2b53.jsonl`: 20:59:10 và 20:59:15 CENM xác nhận SIGNED cho hai tệp của hồ sơ `20250702435096`; tệp đã có TC ở hồ sơ sau được bỏ qua, Failed=0. Cơ chế TSA tự phục hồi được xác minh bằng giả lập, chưa cố ý tạo 502 trong lượt chạy thật. SHA256 EXE: 0AA10B23F6AFFBBB61718E7BEF56D42FA7747B7FE287F8C957104AEBF883C16E.

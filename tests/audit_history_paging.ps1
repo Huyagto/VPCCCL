@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 function Assert($Condition,$Message){if(-not $Condition){throw $Message}}
@@ -8,7 +8,7 @@ $previous=$env:CENM_AUDIT_DATA_DIR
 $env:CENM_AUDIT_DATA_DIR=Join-Path $testRoot 'data'
 $flags=[Reflection.BindingFlags]'NonPublic,Instance'
 $publicFlags=[Reflection.BindingFlags]'Public,Instance'
-$assembly=[Reflection.Assembly]::LoadFrom((Join-Path $root 'dist\CENMAudit-v1.3.57.exe'))
+$assembly=[Reflection.Assembly]::LoadFrom((Join-Path $root 'dist\CENMAudit-v1.8.2.exe'))
 $dialogType=$assembly.GetType('AuditHistoryDialog')
 function New-Dialog([string[]]$Paths){return [Activator]::CreateInstance($dialogType,$flags,$null,[object[]]@($Paths,$true,$null),[Globalization.CultureInfo]::InvariantCulture)}
 function Field($Object,[string]$Name){return $Object.GetType().GetField($Name,$flags).GetValue($Object)}
@@ -44,12 +44,12 @@ try {
     Assert ($chosen.Count -eq 0) 'Clear selection left hidden dossiers selected'
     $grid.Rows[0].Cells[0].Value=$true
     $selectedId=$grid.Rows[0].Tag.DossierId
-    $filter.SelectedIndex=5;Wait-Dialog $dialog
+    $filter.SelectedIndex=3;Wait-Dialog $dialog
     foreach($pageNumber in 1..4){$null=$dialogType.GetMethod('LoadNextPage',$flags).Invoke($dialog,@());Wait-Dialog $dialog}
     Assert ($grid.Rows.Count -eq 237 -and @($grid.Rows | ForEach-Object {$_.Tag.DossierId} | Select-Object -Unique).Count -eq 237) 'Audit pages lost or duplicated dossiers'
     $selectedRow=@($grid.Rows | Where-Object {$_.Tag.DossierId -eq $selectedId})[0]
     Assert ($selectedRow.Cells[0].Value -eq $true) 'An earlier selection was not restored when its page loaded'
-    $filter.SelectedIndex=4;$filter.SelectedIndex=5;$filter.SelectedIndex=1;Wait-Dialog $dialog
+    $filter.SelectedIndex=2;$filter.SelectedIndex=3;$filter.SelectedIndex=1;Wait-Dialog $dialog
     Assert ($grid.Rows.Count -eq 37) 'Stale Audit reader overwrote the most recent filter'
     Click-Button (Field $dialog 'retry')
     $selection=$dialogType.GetProperty('SelectedDossiers',$flags).GetValue($dialog,$null)
@@ -58,9 +58,9 @@ try {
 
     $paths=@(foreach($number in 1..35){$path=Join-Path $testRoot ('report-'+$number+'.csv');[IO.File]::Copy((Join-Path $root 'release\audit-history\CENMAudit-20261208-125629.csv'),$path);$path})
     $dialog=New-Dialog $paths;Wait-Dialog $dialog
-    Assert ((Field $dialog 'reports').Items.Count -eq 20) 'Report selector eagerly displayed every report'
+    Assert ((Field $dialog 'reports').Items.Count -eq 21) 'Report selector eagerly displayed every report'
     $null=$dialogType.GetMethod('LoadReportChoices',$flags).Invoke($dialog,@())
-    Assert ((Field $dialog 'reports').Items.Count -eq 35) 'More reports omitted stored reports'
+    Assert ((Field $dialog 'reports').Items.Count -eq 36) 'More reports omitted stored reports'
     $dialog.Dispose();$dialog=$null
 
     $shared=Join-Path $testRoot 'shared.csv';[IO.File]::Copy($report,$shared)

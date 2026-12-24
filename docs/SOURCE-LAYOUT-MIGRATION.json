@@ -1,0 +1,130 @@
+[
+  {
+    "from": "CENMAudit.ps1",
+    "to": "legacy/cenm/CENMAudit.ps1"
+  },
+  {
+    "from": "CenmChromeWindows.cs",
+    "to": "legacy/cenm/CenmChromeWindows.cs"
+  },
+  {
+    "from": "CenmHistoryReader.cs",
+    "to": "legacy/cenm/CenmHistoryReader.cs"
+  },
+  {
+    "from": "CenmOriginTunnel.cs",
+    "to": "legacy/cenm/CenmOriginTunnel.cs"
+  },
+  {
+    "from": "CENMParallel.ps1",
+    "to": "legacy/cenm/CENMParallel.ps1"
+  },
+  {
+    "from": "CENMReader.ps1",
+    "to": "legacy/cenm/CENMReader.ps1"
+  },
+  {
+    "from": "cenm_audit.ps1",
+    "to": "legacy/cenm/cenm_audit.ps1"
+  },
+  {
+    "from": "cenm_audit_journal.ps1",
+    "to": "legacy/cenm/cenm_audit_journal.ps1"
+  },
+  {
+    "from": "cenm_audit_refresh.ps1",
+    "to": "legacy/cenm/cenm_audit_refresh.ps1"
+  },
+  {
+    "from": "cenm_audit_resume.ps1",
+    "to": "legacy/cenm/cenm_audit_resume.ps1"
+  },
+  {
+    "from": "cenm_audit_retry.ps1",
+    "to": "legacy/cenm/cenm_audit_retry.ps1"
+  },
+  {
+    "from": "cenm_audit_token.ps1",
+    "to": "legacy/cenm/cenm_audit_token.ps1"
+  },
+  {
+    "from": "cenm_batch.ps1",
+    "to": "legacy/cenm/cenm_batch.ps1"
+  },
+  {
+    "from": "cenm_client.ps1",
+    "to": "legacy/cenm/cenm_client.ps1"
+  },
+  {
+    "from": "cenm_client_jobs.ps1",
+    "to": "legacy/cenm/cenm_client_jobs.ps1"
+  },
+  {
+    "from": "cenm_client_rows.ps1",
+    "to": "legacy/cenm/cenm_client_rows.ps1"
+  },
+  {
+    "from": "cenm_dates.ps1",
+    "to": "legacy/cenm/cenm_dates.ps1"
+  },
+  {
+    "from": "cenm_errors.ps1",
+    "to": "legacy/cenm/cenm_errors.ps1"
+  },
+  {
+    "from": "cenm_history.ps1",
+    "to": "legacy/cenm/cenm_history.ps1"
+  },
+  {
+    "from": "cenm_multibrowser.ps1",
+    "to": "legacy/cenm/cenm_multibrowser.ps1"
+  },
+  {
+    "from": "cenm_prefetch.ps1",
+    "to": "legacy/cenm/cenm_prefetch.ps1"
+  },
+  {
+    "from": "cenm_runtime.ps1",
+    "to": "legacy/cenm/cenm_runtime.ps1"
+  },
+  {
+    "from": "cenm_scan_queue_ui.ps1",
+    "to": "legacy/cenm/cenm_scan_queue_ui.ps1"
+  },
+  {
+    "from": "cenm_scan_state.ps1",
+    "to": "legacy/cenm/cenm_scan_state.ps1"
+  },
+  {
+    "from": "cenm_ui.ps1",
+    "to": "legacy/cenm/cenm_ui.ps1"
+  },
+  {
+    "from": "cenm_webdriver.ps1",
+    "to": "legacy/cenm/cenm_webdriver.ps1"
+  },
+  {
+    "from": "cenm_windows.ps1",
+    "to": "legacy/cenm/cenm_windows.ps1"
+  },
+  {
+    "from": "click_login.ps1",
+    "to": "legacy/cenm/click_login.ps1"
+  },
+  {
+    "from": "Import-CenmScanVerifiedHistory.ps1",
+    "to": "legacy/cenm/Import-CenmScanVerifiedHistory.ps1"
+  },
+  {
+    "from": "Import-CenmSigningHistory.ps1",
+    "to": "legacy/cenm/Import-CenmSigningHistory.ps1"
+  },
+  {
+    "from": "Preserve-CenmLegacyQueue.ps1",
+    "to": "legacy/cenm/Preserve-CenmLegacyQueue.ps1"
+  },
+  {
+    "from": "VERSION",
+    "to": "legacy/cenm/VERSION"
+  }
+]

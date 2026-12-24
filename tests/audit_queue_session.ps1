@@ -1,7 +1,7 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_runtime.ps1')
-. (Join-Path $root 'cenm_audit_resume.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_runtime.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_audit_resume.ps1')
 $script:calls=@();$script:stop=$false
 function Assert-CenmNotCancelled {if($script:stop){$e=[OperationCanceledException]::new('stop');$e.Data['CenmCancelled']=$true;throw $e}}
 function Write-CenmAuditProgress {}

@@ -21,7 +21,7 @@ internal static class AuditResumeStore {
   }return null;
  }
  internal static bool Completed(string report,IProgress<string> progress){
-  var state=Latest(report);if(state==null||!File.Exists(report)||Convert.ToString(state["State"])!="completed")return false;
+  var state=Latest(report);if(state==null||!File.Exists(report)||Convert.ToString(state["State"])!="completed"||!AuditCompletion.IsVerified(report,state))return false;
   var totals=state.ContainsKey("Totals")?state["Totals"] as Dictionary<string,object>:null;
   if(totals!=null&&Number(totals,"AlreadySigned")==0&&Number(totals,"SignedFiles")==0&&Convert.ToInt32(state["Count"])>Number(totals,"NO_FILE")){
    try{var counts=ReadSignatureCounts(report);totals["AlreadySigned"]=counts[0];totals["SignedFiles"]=counts[1];}catch{}
@@ -31,15 +31,17 @@ internal static class AuditResumeStore {
   progress.Report("CENMAUDIT|METER|1|1|"+docs+"|"+value("SignedFiles")+"|"+value("AlreadySigned")+"|"+value("FailedFiles")+"|"+value("NO_FILE"));
   progress.Report("CENMAUDIT|EVENT|Kỳ này đã hoàn tất trong lượt trước; đã lấy lại kết quả, không mở Chrome.");return true;
  }
- internal static bool IsComplete(string report){var state=Latest(report);return state!=null&&File.Exists(report)&&Convert.ToString(state["State"])=="completed";}
+ internal static bool IsComplete(string report){var state=Latest(report);return state!=null&&File.Exists(report)&&Convert.ToString(state["State"])=="completed"&&AuditCompletion.IsVerified(report,state);}
  static int Number(Dictionary<string,object> data,string key){return data.ContainsKey(key)?Convert.ToInt32(data[key]):0;}
  internal static int[] ReadSignatureCounts(string report){
   int already=0,signed=0;var json=new JavaScriptSerializer();
   using(var csv=new TextFieldParser(report,Encoding.UTF8)){
    csv.TextFieldType=FieldType.Delimited;csv.SetDelimiters(",");csv.HasFieldsEnclosedInQuotes=true;
-   string[] header=csv.ReadFields();if(header==null)return new[]{0,0};int column=Array.IndexOf(header,"AttachmentChecks");
+   string[] header=csv.ReadFields();if(header==null)return new[]{0,0};int column=Array.IndexOf(header,"AttachmentChecks"),idColumn=Array.IndexOf(header,"DossierId");
    if(column<0)return new[]{0,0};
-   while(!csv.EndOfData){string[] row=csv.ReadFields();if(row==null||column>=row.Length||String.IsNullOrWhiteSpace(row[column]))continue;
+   var latest=new Dictionary<string,string[]>();
+   while(!csv.EndOfData){string[] row=csv.ReadFields();if(row!=null&&idColumn>=0&&idColumn<row.Length&&!String.IsNullOrWhiteSpace(row[idColumn]))latest[row[idColumn]]=row;}
+   foreach(string[] row in latest.Values){if(column>=row.Length||String.IsNullOrWhiteSpace(row[column]))continue;
     object[] checks=json.DeserializeObject(row[column]) as object[];if(checks==null)continue;
     foreach(object item in checks){var check=item as Dictionary<string,object>;if(check==null||!check.ContainsKey("SignatureStatus"))continue;string status=Convert.ToString(check["SignatureStatus"]);if(status=="ALREADY_SIGNED")already++;else if(status=="SIGNED")signed++;}
    }

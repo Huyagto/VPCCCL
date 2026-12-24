@@ -1,6 +1,6 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_batch.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_batch.ps1')
 function Assert($Value,$Message){if(-not $Value){throw $Message}}
 function Assert-CenmNotCancelled {}
 function Start-Sleep {param($Seconds,$Milliseconds)}

@@ -1,7 +1,7 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_runtime.ps1')
-$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'cenm_webdriver.ps1'),[ref]$null,[ref]$null)
+. (Join-Path $root 'legacy/cenm/cenm_runtime.ps1')
+$ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'legacy/cenm/cenm_webdriver.ps1'),[ref]$null,[ref]$null)
 foreach($name in @('ConvertTo-CenmEditionStatus','Set-CenmClientStatus')){
  $fn=$ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
  . ([scriptblock]::Create($fn.Extent.Text))

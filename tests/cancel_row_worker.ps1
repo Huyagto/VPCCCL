@@ -1,7 +1,7 @@
 ﻿param([string]$QueuePath,[string]$CredentialPath,[string]$StatusPath)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-foreach($module in @('cenm_runtime.ps1','cenm_history.ps1')){. (Join-Path $root $module)}
+foreach($module in @('cenm_runtime.ps1','cenm_history.ps1')){. (Join-Path (Join-Path $root 'legacy/cenm') $module)}
 Initialize-CenmRuntime
 $box=@(Import-Clixml -LiteralPath $QueuePath)[0]
 $credential=Import-Clixml -LiteralPath $CredentialPath

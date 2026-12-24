@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference='Stop'
-. (Join-Path (Split-Path $PSScriptRoot -Parent) 'cenm_errors.ps1')
+. (Join-Path (Split-Path $PSScriptRoot -Parent) 'legacy/cenm/cenm_errors.ps1')
 function Assert($Condition,$Message){if(-not $Condition){throw $Message}}
 $info=New-CenmErrorInfo -Message 'Chưa khai báo kết nối' -BoxName '137' -Dossier '007414' -File '0014-007414-2023-VB.pdf' -Stage 'UPLOAD' -LogPath 'C:\CENMScan\logs\run.jsonl' -TechnicalDetail 'Original stack trace'
 Assert ($info.Title -eq 'Kết nối CENM bị gián đoạn') 'Vietnamese connection error was not categorized'
@@ -15,7 +15,7 @@ Assert ((New-CenmErrorInfo -Message $long).Message -eq $long) 'Long error was tr
 
 # Exercise the client error callback without opening any window.
 $tokens=$null;$parseErrors=$null
-$clientPath=Join-Path (Split-Path $PSScriptRoot -Parent) 'cenm_client.ps1'
+$clientPath=Join-Path (Split-Path $PSScriptRoot -Parent) 'legacy/cenm/cenm_client.ps1'
 $ast=[Management.Automation.Language.Parser]::ParseFile($clientPath,[ref]$tokens,[ref]$parseErrors)
 $assignment=$ast.Find({param($node) $node -is [Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq '$showErrorInfo'},$true)
 $callback=$assignment.Right.Find({param($node) $node -is [Management.Automation.Language.ScriptBlockExpressionAst]},$true).ScriptBlock.GetScriptBlock()

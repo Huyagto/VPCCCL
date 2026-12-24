@@ -1,8 +1,8 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $directory=Join-Path $PSScriptRoot ('results/queue-entry-'+[guid]::NewGuid().ToString('N'))
 $null=[IO.Directory]::CreateDirectory($directory)
-foreach($name in @('CENMAudit.ps1','cenm_audit.ps1','cenm_audit_resume.ps1','cenm_runtime.ps1')){Copy-Item -LiteralPath (Join-Path $root $name) -Destination (Join-Path $directory $name)}
+foreach($name in @('CENMAudit.ps1','cenm_audit.ps1','cenm_audit_resume.ps1','cenm_runtime.ps1')){Copy-Item -LiteralPath (Join-Path (Join-Path $root 'legacy/cenm') $name) -Destination (Join-Path $directory $name)}
 $stub=@'
 param($Audit,$CredentialPath,$AuditCredential,$AuditChromeControl)
 . (Join-Path $PSScriptRoot 'cenm_runtime.ps1')

@@ -1,0 +1,7 @@
+CENM Audit 1.10.12
+
+Tự phục hồi khi YTS báo Error 3 do dịch vụ dấu thời gian CENM trả HTTP 502/503/504: chờ tăng dần tối đa 60 giây, đọc lại kết quả TC trước khi thử tiếp. Không cần bấm Thử lại ngay cho trường hợp được xác minh này.
+
+Chỉ tự phục hồi khi phần nhật ký YTS mới được ghi trong chính lần ký đó xác nhận lỗi tạm thời của dịch vụ dấu thời gian. Không áp dụng cho mọi Error 3, lỗi quyền, lỗi Token hoặc lỗi cũ trong nhật ký. Trường hợp thiếu nhật ký/bằng chứng không rõ vẫn chờ kiểm tra. Giữ nguyên dịch vụ dấu thời gian và các kiểm tra chữ ký, quyền, PIN, hồ sơ/tệp; không ký trùng những tệp CENM đã xác nhận.
+
+Tiếp tục giữ tự phục hồi mất phiên, bỏ qua nguồn PDF thiếu/rỗng và tiến độ cũ. Không thể bảo đảm máy chủ CENM hoặc USB Token không bao giờ phát sinh lỗi; bản này giảm việc phải can thiệp khi lỗi máy chủ chỉ là tạm thời.

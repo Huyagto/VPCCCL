@@ -1,7 +1,7 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_runtime.ps1')
-. (Join-Path $root 'cenm_batch.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_runtime.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_batch.ps1')
 function Start-Sleep {param($Seconds,$Milliseconds)}
 function Get-CenmSelectedCC {param($SessionId,$RowId) '003517'}
 function Select-CenmDossierRow {param($SessionId,$RowId,[switch]$ForceReload) if(-not $ForceReload){throw 'Refresh did not force reload'};$script:reloads++}

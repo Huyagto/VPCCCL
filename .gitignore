@@ -27,3 +27,11 @@ login.xml
 /dist/VPCCOffice-v*.manifest.json
 /dist/VPCCOffice-*-win64.zip
 *.spec
+
+# Build outputs and downloaded legacy dependencies stay local.
+/dist/*.exe
+/dist/*.dll
+/dist/*.exe.SHA256.txt
+/office/legacy/dotnet/lib/
+Thumbs.db
+Desktop.ini

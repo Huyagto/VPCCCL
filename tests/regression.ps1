@@ -1,8 +1,8 @@
 ﻿$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_runtime.ps1')
-. (Join-Path $root 'cenm_batch.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_runtime.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_batch.ps1')
 $testRoot = Join-Path $PSScriptRoot 'results'
 New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
 Initialize-CenmRuntime -Root $testRoot
@@ -49,7 +49,7 @@ try { Invoke-CenmReadWithRecovery test HS7 {
     $script:attempts++
     if ($script:attempts -le 7) { throw 'Lỗi đường truyền' }
     return 'recovered-after-seven'
-} } catch { $bounded = $_.Exception.Message -match 'sau 3 lan' }
+} } catch { $bounded = ($_.Exception.Message.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}','') -match 'sau 3 lan'; Assert (Test-CenmVerificationConnectionError $_) 'Exhausted read recovery lost its connection classification' }
 Assert ($bounded -and $script:attempts -eq 4) 'Repeated read failure did not stop after three recovery attempts'
 
 $script:scenario = 'lost-upload-response'

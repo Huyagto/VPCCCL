@@ -15,9 +15,9 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("CENMAudit")]
 [assembly: AssemblyProduct("CENMAudit")]
-[assembly: AssemblyDescription("Kiểm tra PDF hồ sơ công chứng trên CENM")]
-[assembly: AssemblyVersion("1.4.1.0")]
-[assembly: AssemblyFileVersion("1.4.1.0")]
+[assembly: AssemblyDescription("Ký Token TC hồ sơ công chứng trên CENM")]
+[assembly: AssemblyVersion("1.10.12.0")]
+[assembly: AssemblyFileVersion("1.10.12.0")]
 
 internal sealed partial class AuditLauncher : Form
 {
@@ -32,17 +32,16 @@ internal sealed partial class AuditLauncher : Form
     private readonly TextBox username = new TextBox { Dock = DockStyle.Fill, AccessibleName = "Tài khoản CENM" };
     private readonly TextBox password = new TextBox { Dock = DockStyle.Fill, AccessibleName = "Mật khẩu CENM", UseSystemPasswordChar = true };
     private readonly CheckBox remember = new CheckBox { Text = "Ghi nhớ đăng nhập", AutoSize = true, Anchor = AnchorStyles.Left };
-    private readonly RadioButton review = new RadioButton { Text = "Đối chiếu PDF", Checked = true, AutoSize = true };
-    private readonly RadioButton sign = new RadioButton { Text = "Chỉ ký Token (TC)", AutoSize = true };
+    private readonly RadioButton sign = new RadioButton { Text = "Ký Token (TC) · Bỏ qua tệp đã ký", Checked = true, AutoSize = true };
     private readonly TextBox tokenPin = new TextBox { Dock = DockStyle.Fill, AccessibleName = "PIN USB Token Viettel", UseSystemPasswordChar = true, Enabled = false };
     private readonly CheckBox rememberPin = new CheckBox { Text = "Ghi nhớ PIN", AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly Button fillPin = new Button { Text = "Điền PIN", Enabled = false, AutoSize = true };
     private readonly Button browse = new Button { Text = "Chọn nơi lưu", AutoSize = true };
-    private readonly Button start = new Button { Text = "Bắt đầu kiểm tra", AutoSize = true };
+    private readonly Button start = new Button { Text = "Bắt đầu ký", AutoSize = true };
     private readonly Button cancel = new Button { Text = "Dừng", Enabled = false, AutoSize = true };
-    private readonly Button showChrome = new Button { Text = "Xem Chrome", Enabled = false, AutoSize = true };
+    private readonly Button showChrome = new Button { Text = "Xem trình duyệt", Enabled = false, AutoSize = true };
     private readonly Button openReport = new Button { Text = "Mở báo cáo", Enabled = false, AutoSize = true };
-    private readonly Button history = new Button { Text = "Lịch sử kiểm tra", AutoSize = true };
+    private readonly Button history = new Button { Text = "Lịch sử ký", AutoSize = true };
     private readonly Button retrySigning = new Button { Text = "Chạy lại phần này", AutoSize = true, Visible = false };
     private readonly Button olderLog = new Button { Text = "100 dòng trước", AutoSize = true, Visible = false };
     private readonly Button newestLog = new Button { Text = "Mới nhất", AutoSize = true, Visible = false };
@@ -150,6 +149,7 @@ internal sealed partial class AuditLauncher : Form
         showChrome.Click += delegate { ToggleChrome(); };
         chromeTimer.Tick += delegate
         {
+            foreach(var readerService in configuredReaderServices)readerService.HideWindows();
             if (chromeProcess != 0 && !chromeVisible) CenmChromeWindows.SetOwnedVisible(chromeProcess, chromeStartedAt, false, false);
             foreach (SigningSession session in signingSessions)
                 if (session.ProcessId != 0 && !session.Visible)
@@ -202,6 +202,8 @@ internal sealed partial class AuditLauncher : Form
             RequestCancellation();
         };
         BuildUnifiedTabs();
+        InitializeProgressPreview();
+        InitializeRetryControls();
     }
 
     private TableLayoutPanel BuildLayout()
@@ -213,7 +215,7 @@ internal sealed partial class AuditLauncher : Form
 
         var header = headerPanel = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8), FlowDirection = FlowDirection.TopDown, WrapContents = false };
         header.Controls.Add(new Label { Text = "Kiểm tra hồ sơ CENM", AutoSize = true, Font = new Font(Font.FontFamily, 22, FontStyle.Bold), Margin = new Padding(0, 0, 0, 3) });
-        header.Controls.Add(new Label { Text = "Đối chiếu số công chứng trong PDF và theo dõi trạng thái ký Token (TC).", AutoSize = true, ForeColor = Muted, Margin = new Padding(1, 0, 0, 0) });
+        header.Controls.Add(new Label { Text = "Ký tệp chưa có chữ ký TC, lưu tiến độ và xác nhận chữ ký trên CENM.", AutoSize = true, ForeColor = Muted, Margin = new Padding(1, 0, 0, 0) });
         layout.Controls.Add(header, 0, 0);
 
         var login = loginCard = CreateCard(3, 3);
@@ -250,9 +252,8 @@ internal sealed partial class AuditLauncher : Form
         token.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         token.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 155));
         var modes = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0, 0, 0, 5) };
-        review.Margin = new Padding(0, 3, 15, 3);
         sign.Margin = new Padding(0, 3, 0, 3);
-        modes.Controls.AddRange(new Control[] { review, sign });
+        modes.Controls.AddRange(new Control[] { sign });
         token.Controls.Add(modes, 0, 0);
         token.SetColumnSpan(modes, 3);
         pinActions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0) };
@@ -466,46 +467,42 @@ internal sealed partial class AuditLauncher : Form
             var reports = RecentReports();
             if (running)
             {
-                runningHistory = new AuditHistoryDialog(reports, false, RememberReport);
-                runningHistory.FormClosed += delegate { runningHistory = null; };
+                runningHistory = new AuditHistoryDialog(reports, true, RememberReport){RefreshReports=RecentReports};
+                var window=runningHistory;
+                runningHistory.FormClosed += delegate { runningHistory = null;if(window.DialogResult==DialogResult.OK)StartHistoryRetry(window.SelectedDossiers); };
                 runningHistory.Show(this);
                 return;
             }
-            using (var dialog = new AuditHistoryDialog(reports, true, RememberReport))
+            using (var dialog = new AuditHistoryDialog(reports, true, RememberReport){RefreshReports=RecentReports})
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                try { RememberReport(dialog.SourcePath); }
+                try { if(File.Exists(dialog.SourcePath))RememberReport(dialog.SourcePath); }
                 catch (Exception error) { AppendLog("Không cập nhật được lịch sử báo cáo. " + error.Message); }
-                using (var chooser = new SaveFileDialog {
-                    Filter = "Báo cáo CSV (*.csv)|*.csv", DefaultExt = "csv",
-                    InitialDirectory = DefaultReportDirectory(),
-                    FileName = Path.GetFileName(NewReportPath(DefaultReportDirectory(), "CENMAudit-ChayLai-"))
-                })
-                {
-                    if (chooser.ShowDialog(this) == DialogResult.OK) RunAudit(dialog.SelectedDossiers, chooser.FileName);
-                }
+                StartHistoryRetry(dialog.SelectedDossiers);
             }
         }
         catch (Exception error) { status.Text = error.Message; AppendLog(error.Message); }
     }
 
-    private async void RunAudit(AuditHistoryRow[] selection, string retryReport = null, SigningSession retry = null)
+    private async Task RunAuditAsync(AuditHistoryRow[] selection, string retryReport = null, SigningSession retry = null,bool confirmed=false)
     {
-        if(sharedHostTask!=null&&!sharedHostTask.IsCompleted){status.Text="Phần ký nhiều Chrome đang dùng phiên này. Dừng phần đó trước khi đổi lượt Audit.";return;}
         string output;
         string account = username.Text.Trim();
         string secret = password.Text;
-        bool signFiles = retry != null || sign.Checked;
+        bool signFiles = true;
         resumeCurrentRun=resumeProgress.Checked && selection==null;
         string pin = signFiles ? tokenPin.Text : "";
         try
         {
             if (String.IsNullOrWhiteSpace(account) || String.IsNullOrEmpty(secret))
                 throw new ArgumentException("Hãy nhập tài khoản và mật khẩu CENM.");
+            if(selection!=null&&selection.Any(row=>!String.IsNullOrEmpty(row.AccountKey)&&!String.Equals(row.AccountKey,AuditResumeStore.AccountKey(account),StringComparison.OrdinalIgnoreCase)))throw new ArgumentException("Lịch sử đã chọn thuộc tài khoản khác; chưa mở lượt ký.");
             if (account.IndexOfAny(new[] { '\r', '\n' }) >= 0 || secret.IndexOfAny(new[] { '\r', '\n' }) >= 0)
                 throw new ArgumentException("Tài khoản và mật khẩu phải nằm trên một dòng.");
             if (pin.IndexOfAny(new[] { '\r', '\n' }) >= 0)
                 throw new ArgumentException("PIN USB Token phải nằm trên một dòng.");
+            if (signFiles && pin.Length > 0 && PinPermissions.YtsBlocksPinInput())
+                throw new ArgumentException("YTS.Plugin vẫn chạy quyền Administrator. Thoát hẳn YTS ở khay hệ thống, mở lại YTS.Plugin bình thường rồi bấm Bắt đầu ký. Audit giữ quyền thường.");
             if (retry == null && selection == null && fromYear.Value > toYear.Value) throw new ArgumentException("Từ năm phải nhỏ hơn hoặc bằng Đến năm.");
             string destination = retryReport ?? reportPath.Text;
             if (String.IsNullOrWhiteSpace(destination)) throw new ArgumentException("Hãy chọn nơi lưu báo cáo.");
@@ -515,10 +512,20 @@ internal sealed partial class AuditLauncher : Form
             if (!Directory.Exists(Path.GetDirectoryName(output))) throw new ArgumentException("Thư mục lưu báo cáo chưa có.");
             if (File.Exists(output)) throw new ArgumentException("Báo cáo đã tồn tại. Hãy chọn tên mới.");
         }
-        catch (Exception error) { status.Text = error.Message; return; }
+        catch (Exception error) {
+            status.Text = error.Message;AppendLog(error.Message,true);
+            if(Visible&&error.Message.StartsWith("YTS.Plugin",StringComparison.Ordinal))MessageBox.Show(this,
+                "YTS.Plugin còn chạy quyền Administrator nên Windows chặn tự nhập PIN.\r\n\r\n"+
+                "1. Tìm biểu tượng YTS ở khay cạnh đồng hồ (có thể trong dấu ^), chọn Thoát/Exit. Đóng hộp PIN chưa phải thoát YTS.\r\n"+
+                "2. Mở lại YTS.Plugin bình thường.\r\n3. Giữ Audit chạy quyền thường rồi bấm Bắt đầu ký.\r\n\r\nLượt ký chưa được mở, tiến độ đã lưu vẫn giữ nguyên.",
+                "Cần mở lại YTS cùng mức quyền",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            return;
+        }
 
         SaveRunSettings();
+        ResetReaders(signFiles && selection==null);
         cancelFile = Path.Combine(appData, "cancel-" + Guid.NewGuid().ToString("N"));
+        retryRequestFile=cancelFile+".retry";
         pinRequestFile = cancelFile + ".pin-request";
         int firstYear = retry != null ? retry.FirstYear : selection == null ? (int)fromYear.Value : selection.Min(row => row.Year);
         int lastYear = retry != null ? retry.LastYear : selection == null ? (int)toYear.Value : selection.Max(row => row.Year);
@@ -526,21 +533,24 @@ internal sealed partial class AuditLauncher : Form
         string signingScope = retry != null ? "các tệp đính kèm trong kỳ " + retry.Range : selection == null
             ? String.Format("các tệp đính kèm trong khoảng {0}–{1}", firstYear, lastYear)
             : String.Format("các tệp đính kèm của {0} hồ sơ đã chọn", selection.Length);
-        if (signFiles && MessageBox.Show(this,
+        if(multiBrowser.Checked&&retry==null&&selection==null)signingScope=String.Join("; ",browserPlan.Where(l=>l.Enabled&&l.Role=="Ký TC").Select(l=>l.Label+String.Format(" (tháng {0}–{1})",l.FirstMonth,l.LastMonth)));
+        if (signFiles && !confirmed && MessageBox.Show(this,
             "Ký Token (TC) trên CENM cho " + signingScope + "?\r\n\r\n" +
-            "Lượt này chỉ ký Token. Bạn có thể đối chiếu PDF sau.\r\n" +
-            (sessions > 1 ? "Audit sẽ chạy lần lượt các phần hồ sơ qua một Chrome tại một thời điểm.\r\n" : "") +
-            "Trong lượt này, Chrome của Audit sẽ cho phép hcm.cenm.vn kết nối với phần mềm USB Token trên máy.",
+            "Lượt này ký Token TC cho tệp chưa ký và xác nhận kết quả đã lưu trên CENM.\r\n" +
+            (multiBrowser.Checked ? "Mỗi tiến trình chạy phạm vi và nhiệm vụ đã cấu hình; cùng lưu tiến độ trong Audit.\r\n" : sessions > 1 ? "Audit sẽ chạy lần lượt các phần hồ sơ qua một trình duyệt tại một thời điểm.\r\n" : "") +
+            "Trong lượt này, Trình duyệt của Audit sẽ cho phép hcm.cenm.vn kết nối với phần mềm USB Token trên máy.",
             "Xác nhận ký số", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         running = true;
-        auditSessionReady=false;
+        multiBrowser.Enabled=false;
         resumeProgress.Enabled=false;
         retrySigning.Enabled = false;
+        singleBrowser.Enabled=false;
         chromeVisible = false;
         ClearBrowser();
         chromeTimer.Start();
         sessionCount.Enabled = fromYear.Enabled = toYear.Enabled = reportPath.Enabled = browse.Enabled = start.Enabled = openReport.Enabled =
-            username.Enabled = password.Enabled = remember.Enabled = review.Enabled = sign.Enabled = tokenPin.Enabled = rememberPin.Enabled = false;
+            username.Enabled = password.Enabled = remember.Enabled = sign.Enabled = tokenPin.Enabled = rememberPin.Enabled = false;
+        KeepActiveHistoryInput(account,secret,pin);
         if (!rememberPin.Checked) tokenPin.Clear();
         if (!remember.Checked) password.Clear();
         cancel.Enabled = false;
@@ -559,15 +569,15 @@ internal sealed partial class AuditLauncher : Form
         else
         {
             retry.Messages.Clear();
-            retry.Summary = retry.Counts.Text = "Đang mở Chrome";
+            retry.Summary = retry.Counts.Text = "Đang mở trình duyệt";
             retry.Counts.ForeColor = Ink;
             retry.Bar.Value = 0;
             retry.FailureReason = null;
             retry.Finished = retry.RetryNeeded = false;
         }
-        UpdateSigningLayout(retry != null || sessions > 1);
+        UpdateSigningLayout(retry != null || sessions > 1 || multiBrowser.Checked);
         showChrome.Visible = !sessionsPanel.Visible;
-        status.Text = "Đang mở Chrome và đăng nhập CENM…";
+        status.Text = "Đang mở trình duyệt và đăng nhập CENM…";
         try
         {
             Directory.CreateDirectory(appData);
@@ -602,6 +612,8 @@ internal sealed partial class AuditLauncher : Form
                     ytsPinHash, null, sessionProgress, retry.FirstMonth, retry.LastMonth, true));
                 ShowSigningSessionProgress(retry, File.Exists(cancelFile) ? "STOPPED" : exitCode == 0 ? "DONE" : "FAILED");
             }
+            else if (multiBrowser.Checked && selection==null)
+                exitCode = await RunMultiBrowserQueue(firstYear,lastYear,output,account,secret,pin,ytsPinHash);
             else if (sessions == 1)
                 exitCode = await Task.Run(() => RunWorker(appData, firstYear, lastYear, output, account, secret, signFiles, pin, ytsPinHash, selection, progress));
             else
@@ -647,11 +659,17 @@ internal sealed partial class AuditLauncher : Form
             }
             running = cancel.Enabled = false;
             resumeProgress.Enabled=true;
+            multiBrowser.Enabled=false;singleBrowser.Enabled=true;
             UpdateSigningLayout(signingSessions.Count > 0);
             UpdateRetrySigningButton();
             sessionCount.Enabled = fromYear.Enabled = toYear.Enabled = reportPath.Enabled = browse.Enabled = start.Enabled =
-                username.Enabled = password.Enabled = remember.Enabled = review.Enabled = sign.Enabled = rememberPin.Enabled = true;
+                username.Enabled = password.Enabled = remember.Enabled = sign.Enabled = rememberPin.Enabled = true;
             tokenPin.Enabled = sign.Checked;
+            sessionCount.Enabled=!multiBrowser.Checked;
+            fromYear.Enabled=toYear.Enabled=!multiBrowser.Checked;
+            ClearActiveHistoryInput();
+            ClearRetryControls();
+            if(historyRetryBusy)SetHistoryTransitionControls(false);
         }
     }
 
@@ -790,6 +808,7 @@ internal sealed partial class AuditLauncher : Form
 
     private void ShowSigningSessionProgress(SigningSession session, string line)
     {
+        if(HandleAuditRetryLine(line,session))return;
         const string browser = "CENMAUDIT|BROWSER|";
         const string meter = "CENMAUDIT|METER|";
         if (line.StartsWith(browser, StringComparison.Ordinal))
@@ -828,11 +847,11 @@ internal sealed partial class AuditLauncher : Form
             session.Finished = true;
             session.ProcessId = 0;
             if (line == "DONE") session.Bar.Value = 100;
-            session.RetryNeeded |= line != "DONE";
+            session.RetryNeeded = line != "DONE";
             string result = line == "STOPPED" ? "Đã dừng" : line == "FAILED" ? (session.FailureReason ?? "Chưa hoàn tất") :
                 session.RetryNeeded ? "Xong, có tệp chưa ký" : "Xong";
             session.Counts.Text = result +
-                (session.Summary == "Đang mở Chrome" ? "" : " · " + session.Summary);
+                (session.Summary == "Đang mở trình duyệt" ? "" : " · " + session.Summary);
             if (session.RetryNeeded) session.Counts.ForeColor = Color.FromArgb(185, 28, 28);
             UpdateRetrySigningButton();
             if (running && cancel.Enabled)
@@ -841,7 +860,7 @@ internal sealed partial class AuditLauncher : Form
         }
         if (line.StartsWith("CENMAUDIT|STATUS|", StringComparison.Ordinal))
         {
-            if (session.Bar.Value == 0 && session.Summary == "Đang mở Chrome")
+            if (session.Bar.Value == 0 && session.Summary == "Đang mở trình duyệt")
                 session.Counts.Text = line.Substring("CENMAUDIT|STATUS|".Length);
             return;
         }
@@ -868,7 +887,9 @@ internal sealed partial class AuditLauncher : Form
 
     private int RunWorker(string appData, int firstYear, int lastYear, string output, string account, string secret, bool signFiles,
         string pin, string ytsPinHash, AuditHistoryRow[] selection, IProgress<string> progress,
-        int firstMonth = 1, int lastMonth = 12, bool sessionProgress = false,bool persistentPart=false,string queuePath=null,bool sessionHost=false)
+        int firstMonth = 1, int lastMonth = 12, bool sessionProgress = false,bool persistentPart=false,string queuePath=null,bool sessionHost=false,
+        string multiManifest=null,string browserKind="Chrome",string multiSource=null,string sharedLease=null,
+        string laneId=null,bool headless=false,bool sourcePrimary=false,string lanePause=null,ConfiguredReaders configuredReaders=null)
     {
         string workerReport=selection==null&&!persistentPart?AuditResumeStore.Part(appData,account,signFiles,firstYear,lastYear,firstMonth,lastMonth,resumeCurrentRun):output;
         if(!sessionHost && queuePath==null && selection==null && resumeCurrentRun && AuditResumeStore.Completed(workerReport,progress)){
@@ -876,6 +897,7 @@ internal sealed partial class AuditLauncher : Form
             return 0;
         }
         string workerRoot = Path.Combine(appData, "worker", Guid.NewGuid().ToString("N"));
+        AheadReaders readers=null;
         try
         {
             Assembly assembly = Assembly.GetExecutingAssembly();
@@ -916,9 +938,16 @@ internal sealed partial class AuditLauncher : Form
             info.EnvironmentVariables["TEMP"] = temporary;
             info.EnvironmentVariables["TMP"] = temporary;
             info.EnvironmentVariables["CENM_CANCEL_FILE"] = cancelFile;
-            info.EnvironmentVariables["CENM_SHARED_SESSION_LEASE"] = Path.Combine(appData,sharedLeaseName);
+            info.EnvironmentVariables.Remove("CENM_SHARED_SESSION_LEASE");
+            info.EnvironmentVariables.Remove("CENM_PREFETCH_ROOT");
+            info.EnvironmentVariables.Remove("CENM_PREFETCH_RUN");
             info.EnvironmentVariables["CENM_PIN_REQUEST_FILE"] = pinRequestFile;
-            info.EnvironmentVariables.Remove("CENM_PARALLEL_SIGNING");
+            info.EnvironmentVariables["CENM_AUDIT_RETRY_FILE"]=retryRequestFile;
+            if(multiManifest!=null || configuredReaders!=null || sessionHost)
+                throw new NotSupportedException("Phiên phụ đã bị vô hiệu hóa; chưa mở trình duyệt.");
+            foreach(string variable in new[]{"CENM_PARALLEL_SIGNING","CENM_MULTI_BROWSER_RUN","CENM_MULTI_BROWSER_KIND","CENM_MULTI_SOURCE","CENM_SHARED_SESSION_LEASE","CENM_MULTI_LANE_ID","CENM_MULTI_PRIMARY","CENM_LANE_PAUSE_FILE","CENM_LANE_SOURCE","CENM_PREFETCH_ROOT","CENM_PREFETCH_RUN","CENM_READER_COUNT","CENM_SOURCE_SESSION"})info.EnvironmentVariables.Remove(variable);
+            info.EnvironmentVariables["CENM_BROWSER_HEADLESS"]="1";
+            info.EnvironmentVariables["CENM_SINGLE_BROWSER_KIND"]=standaloneBrowser;
             info.EnvironmentVariables.Remove("CENM_AUDIT_SESSION_PROGRESS");
             if (sessionProgress) info.EnvironmentVariables["CENM_AUDIT_SESSION_PROGRESS"] = "1";
             info.EnvironmentVariables["CENM_YTS_PIN_HASH"] = ytsPinHash;
@@ -926,9 +955,17 @@ internal sealed partial class AuditLauncher : Form
             info.EnvironmentVariables.Remove("CENM_LOG_DIR");
             using (var process = new Process { StartInfo = info })
             {
-                process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs args) { if (args.Data != null) {ObserveSharedSessionLine(args.Data);progress.Report(args.Data);} };
+                process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs args) {
+                    if(args.Data==null)return;
+                    if(readers!=null&&readers.Observe(args.Data))return;
+                    if(configuredReaders!=null&&configuredReaders.Observe(args.Data))return;
+                    if(args.Data.StartsWith("CENMAUDIT|READ_AHEAD_USED|",StringComparison.Ordinal)){ReceiveReadAheadUsed();return;}
+                    progress.Report(args.Data);
+                };
                 process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs args) { if (args.Data != null) progress.Report(args.Data); };
                 process.Start();
+                if(readers!=null)readers.PrimaryPid=process.Id;
+                if(configuredReaders!=null)configuredReaders.PrimaryPid=process.Id;
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
                 using (var input = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false)))
@@ -945,7 +982,8 @@ internal sealed partial class AuditLauncher : Form
         }
         finally
         {
-            auditSessionReady=false;
+            if(readers!=null)readers.Dispose();
+            if(configuredReaders!=null)configuredReaders.Dispose();
             if (Directory.Exists(workerRoot))
             {
                 try { Directory.Delete(workerRoot, true); }
@@ -980,13 +1018,14 @@ internal sealed partial class AuditLauncher : Form
 
     private void RequestCancellation()
     {
+        if(historyRetryBusy)historyRetryCancelled=true;
         if (!cancel.Enabled) return;
         try
         {
             File.WriteAllText(cancelFile, "");
             cancel.Enabled = false;
             fillPin.Enabled = false;
-            status.Text = "Đang dừng và đóng Chrome…";
+            status.Text = "Đang dừng và đóng trình duyệt…";
         }
         catch (Exception error) { AppendLog(error.Message); }
     }
@@ -1028,7 +1067,7 @@ internal sealed partial class AuditLauncher : Form
         chromeProcess = 0;
         chromeStartedAt = 0;
         showChrome.Enabled = false;
-        showChrome.Text = "Xem Chrome";
+        showChrome.Text = "Xem trình duyệt";
     }
 
     private void ToggleChrome()
@@ -1040,7 +1079,7 @@ internal sealed partial class AuditLauncher : Form
             return;
         }
         chromeVisible = visible;
-        showChrome.Text = visible ? "Ẩn Chrome" : "Xem Chrome";
+        showChrome.Text = visible ? "Ẩn trình duyệt" : "Xem trình duyệt";
     }
 
     private void UpdateBrowser(string message)
@@ -1055,12 +1094,13 @@ internal sealed partial class AuditLauncher : Form
         chromeProcess = process;
         chromeStartedAt = startedAt;
         CenmChromeWindows.SetOwnedVisible(chromeProcess, chromeStartedAt, chromeVisible, false);
-        showChrome.Text = chromeVisible ? "Ẩn Chrome" : "Xem Chrome";
+        showChrome.Text = chromeVisible ? "Ẩn trình duyệt" : "Xem trình duyệt";
         showChrome.Enabled = true;
     }
 
     private void ShowProgress(string line)
     {
+        if(HandleAuditRetryLine(line))return;
         const string statusPrefix = "CENMAUDIT|STATUS|";
         const string eventPrefix = "CENMAUDIT|EVENT|";
         const string errorPrefix = "CENMAUDIT|ERROR|";
@@ -1079,7 +1119,7 @@ internal sealed partial class AuditLauncher : Form
             {
                 status.Text = message;
                 chromeVisible = true;
-                if (CenmChromeWindows.SetOwnedVisible(chromeProcess, chromeStartedAt, true, true)) showChrome.Text = "Ẩn Chrome";
+                if (CenmChromeWindows.SetOwnedVisible(chromeProcess, chromeStartedAt, true, true)) showChrome.Text = "Ẩn trình duyệt";
             }
             AppendLog(message);
             return;

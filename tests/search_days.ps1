@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference='Stop'
-. (Join-Path (Split-Path $PSScriptRoot -Parent) 'cenm_dates.ps1')
+. (Join-Path (Split-Path $PSScriptRoot -Parent) 'legacy/cenm/cenm_dates.ps1')
 $passes=@(Get-CenmSearchDatePasses '06/11/2020' '06/11/2020')
 if(($passes.DateFrom -join ',') -ne '06/11/2020,07/11/2020,05/11/2020,08/11/2020,04/11/2020'){throw 'Incorrect nearest-day order'}
 if(@($passes | Where-Object {$_.DateFrom -ne $_.DateTo}).Count){throw 'Single-day search expanded to a range'}

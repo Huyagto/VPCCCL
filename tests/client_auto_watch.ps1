@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-foreach($module in @('cenm_runtime.ps1','cenm_dates.ps1','cenm_batch.ps1','cenm_history.ps1','cenm_errors.ps1','cenm_windows.ps1','cenm_client.ps1')){. (Join-Path $root $module)}
+foreach($module in @('cenm_runtime.ps1','cenm_dates.ps1','cenm_batch.ps1','cenm_history.ps1','cenm_errors.ps1','cenm_windows.ps1','cenm_client.ps1')){. (Join-Path (Join-Path $root 'legacy/cenm') $module)}
 $previous=$env:CENM_DATA_DIR
 $testRoot=Join-Path $env:TEMP ('cenm-auto-watch-'+[guid]::NewGuid().ToString('N'));$env:CENM_DATA_DIR=$testRoot
 $scan=Join-Path $testRoot 'scan';$null=New-Item -ItemType Directory -Path $scan -Force

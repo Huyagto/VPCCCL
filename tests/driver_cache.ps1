@@ -1,5 +1,5 @@
-$ErrorActionPreference='Stop'
-. (Join-Path (Split-Path $PSScriptRoot -Parent) 'cenm_runtime.ps1')
+﻿$ErrorActionPreference='Stop'
+. (Join-Path (Split-Path $PSScriptRoot -Parent) 'legacy/cenm/cenm_runtime.ps1')
 $testRoot=Join-Path $env:TEMP ('cenm-driver-cache-'+[guid]::NewGuid().ToString('N'))
 $bundle=Join-Path $testRoot 'bundle';$cache=Join-Path $testRoot 'cache'
 $script:downloads=0;$script:metadataCalls=0;$script:offline=$false

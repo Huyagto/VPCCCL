@@ -1,6 +1,6 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_runtime.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_runtime.ps1')
 function Assert($Condition,$Message){if(-not $Condition){throw $Message}}
 $testRoot=Join-Path $root ('tests\results\portable-'+[guid]::NewGuid().ToString('N'))
 $previous=@{}
@@ -17,7 +17,7 @@ try {
     Assert ([IO.Path]::GetTempPath().TrimEnd('\') -eq $expectedTemporary) '.NET temporary directory escaped application storage'
     Assert ((Split-Path $script:CenmLogPath -Parent) -eq (Join-Path $testRoot 'logs')) 'Logs escaped application storage'
     $tokens=$null;$parseErrors=$null
-    $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'cenm_webdriver.ps1'),[ref]$tokens,[ref]$parseErrors)
+    $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'legacy/cenm/cenm_webdriver.ps1'),[ref]$tokens,[ref]$parseErrors)
     if($parseErrors.Count){throw ($parseErrors|Out-String)}
     foreach($name in @('Close-CenmOwnedChrome','New-CenmOwnedChrome')){
         $node=$ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)

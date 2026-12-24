@@ -1,6 +1,6 @@
 ﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-foreach($module in @('cenm_runtime.ps1','cenm_batch.ps1','cenm_history.ps1')){. (Join-Path $root $module)}
+foreach($module in @('cenm_runtime.ps1','cenm_batch.ps1','cenm_history.ps1')){. (Join-Path (Join-Path $root 'legacy/cenm') $module)}
 function Assert($Value,$Message){if(-not $Value){throw $Message}}
 function Write-CenmLog {param($Event,$Data)}
 function Start-Sleep {param($Seconds,$Milliseconds)}

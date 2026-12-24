@@ -18,6 +18,10 @@ internal sealed class AuditHistoryRow
     public string DossierNumber { get; set; }
     public string DossierDate { get; set; }
     public string Period { get; set; }
+    public string[] RetryAttachmentNames { get; set; }
+    public string AccountKey { get; set; }
+    internal string Signature, ProgressState, Origin, RawChecks;
+    internal bool CanRetry;
 
     internal string Attachments;
     internal string NotaryNumber;
@@ -28,7 +32,7 @@ internal sealed class AuditHistoryRow
     internal int Year { get { return Int32.Parse(Period.Substring(Period.Length - 4), CultureInfo.InvariantCulture); } }
 }
 
-internal sealed class AuditHistoryDialog : Form
+internal sealed partial class AuditHistoryDialog : Form
 {
     private static readonly HashSet<string> ReadFailures = new HashSet<string>(StringComparer.Ordinal) {
         "NUMBER_NOT_FOUND", "AMBIGUOUS_NUMBER", "OCR_ERROR", "VIEW_UNAVAILABLE", "NOT_PDF", "EXPECTED_NUMBER_UNAVAILABLE"
@@ -41,7 +45,7 @@ internal sealed class AuditHistoryDialog : Form
         RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
         SelectionMode = DataGridViewSelectionMode.FullRowSelect, AccessibleName = "Hồ sơ trong báo cáo"
     };
-    private readonly Button retry = new Button { Text = "Chạy lại hồ sơ đã chọn", Enabled = false, AutoSize = true };
+    private readonly Button retry = new Button { Text = "Ký riêng các tệp đã chọn", Enabled = false, AutoSize = true };
     private readonly Button moreRows = new Button { Text = "Xem thêm 50 hồ sơ", AutoSize = true, Enabled = false };
     private readonly Button moreReports = new Button { Text = "Thêm báo cáo", AutoSize = true };
     private readonly Dictionary<string, AuditHistoryRow> chosen = new Dictionary<string, AuditHistoryRow>(StringComparer.Ordinal);
@@ -58,14 +62,17 @@ internal sealed class AuditHistoryDialog : Form
         internal readonly CancellationTokenSource Cancellation = new CancellationTokenSource();
         internal readonly string Path, Category;
         internal readonly int Filter;
-        internal bool Busy, Ended;
+        internal string[] Paths;
+        internal HistoryCriteria Criteria;
+        internal HistoryIndex Index;
+        internal bool Busy, Ended, Rendered;
         internal int Scanned;
         private IEnumerator<AuditHistoryRow> input;
 
         internal LoadSession(string path, int filter, string category) { Path = path; Filter = filter; Category = category; }
         internal List<AuditHistoryRow> ReadNext()
         {
-            if (input == null) input = ReadReportRows(Path, Cancellation.Token).GetEnumerator();
+            if (input == null) input = Index.Read(Paths, Cancellation.Token).GetEnumerator();
             var page = new List<AuditHistoryRow>();
             while (page.Count < 50)
             {
@@ -73,7 +80,7 @@ internal sealed class AuditHistoryDialog : Form
                 if (!input.MoveNext()) { Ended = true; break; }
                 AuditHistoryRow item = input.Current;
                 Scanned++;
-                if (Filter == 0 && item.Category == null || Filter >= 1 && Filter < 5 && item.Category != Category) continue;
+                if (!Criteria.Matches(item,Filter)) continue;
                 page.Add(item);
             }
             return page;
@@ -83,7 +90,7 @@ internal sealed class AuditHistoryDialog : Form
 
     internal AuditHistoryDialog(IEnumerable<string> recentReports, bool allowRetry = true, Func<string, string> importReport = null)
     {
-        Text = "Lịch sử kiểm tra CENMAudit";
+        Text = "Lịch sử ký và tiến độ CENM";
         StartPosition = FormStartPosition.CenterParent;
         Font = new Font("Segoe UI", 10);
         Size = new Size(950, 565);
@@ -103,9 +110,11 @@ internal sealed class AuditHistoryDialog : Form
         reportActions.Controls.AddRange(new Control[] { moreReports, browse });
         layout.Controls.Add(reportActions, 1, 0);
         var filters = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-        filter.Items.AddRange(new object[] { "Cần chạy lại", "Chưa có tệp đính kèm", "Chưa đọc được PDF", "Chưa kiểm tra xong", "Chưa đối chiếu PDF", "Tất cả hồ sơ" });
-        filter.SelectedIndex = 0;
+        filter.Items.AddRange(new object[] { "Cần chạy lại", "Chưa có tệp đính kèm", "Chưa ký xong", "Tất cả hồ sơ" });
+        filter.Items.AddRange(new object[]{"Đã ký mới","Đã ký từ trước","Ký chưa xác nhận / thất bại","Token bị từ chối","Có thông báo lỗi"});
+        filter.SelectedIndex = 3;
         filters.Controls.AddRange(new Control[] { filter, count });
+        ConfigureHistoryFilters(filters);
         layout.Controls.Add(filters, 0, 1);
         layout.SetColumnSpan(filters, 2);
 
@@ -114,7 +123,7 @@ internal sealed class AuditHistoryDialog : Form
         AddColumn("Số hồ sơ", 22);
         AddColumn("Số CC", 12);
         AddColumn("Tệp đính kèm", 25);
-        AddColumn("Kết quả kiểm tra", 26);
+        AddColumn("Trạng thái ký", 26);
         layout.Controls.Add(rows, 0, 2);
         layout.SetColumnSpan(rows, 2);
 
@@ -139,6 +148,7 @@ internal sealed class AuditHistoryDialog : Form
                     string source = chooser.FileName;
                     string path = await Task.Run(() => importReport == null ? source : importReport(source));
                     if (IsDisposed) return;
+                    allPaths=allPaths.Concat(new[]{path}).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                     if (!reports.Items.Contains(path)) reports.Items.Insert(0, path);
                     reports.SelectedItem = path;
                 }
@@ -169,10 +179,14 @@ internal sealed class AuditHistoryDialog : Form
             if (args.RowIndex >= 0) ShowDetails(rows.Rows[args.RowIndex].Tag as AuditHistoryRow);
         };
         retry.Click += delegate {
-            SelectedDossiers = chosen.Values.ToArray();
-            if (SelectedDossiers.Length > 0) DialogResult = DialogResult.OK;
+            SelectedDossiers = BuildRetrySelection(chosen.Values);
+            if (SelectedDossiers.Length > 0) {DialogResult = DialogResult.OK;Close();}
         };
-        reportFiles = recentReports.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).GetEnumerator();
+        allPaths = recentReports.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        reportFiles = allPaths.AsEnumerable().GetEnumerator();
+        reports.Items.Add(AllHistory);
+        // Install the WinForms synchronization context before starting background reads.
+        IntPtr historyHandle=Handle;
         LoadReportChoices();
         if (reports.Items.Count > 0) reports.SelectedIndex = 0;
         else { loadError = "Chọn CSV để xem hồ sơ đã kiểm tra."; ApplyFilter(); }
@@ -219,7 +233,7 @@ internal sealed class AuditHistoryDialog : Form
         moreRows.Enabled = false;
         if (String.IsNullOrEmpty(SourcePath)) { UpdateSelection(); return; }
         loadError = null;
-        session = new LoadSession(SourcePath, filter.SelectedIndex, (string)filter.SelectedItem);
+        session = new LoadSession(SourcePath, filter.SelectedIndex, (string)filter.SelectedItem){Paths=SourcePath==AllHistory?allPaths:new[]{SourcePath},Criteria=GetHistoryCriteria(),Index=historyIndex};
         LoadNextPage();
     }
 
@@ -239,25 +253,37 @@ internal sealed class AuditHistoryDialog : Form
         moreRows.Enabled = false;
         moreRows.Text = "Đang tải…";
         UpdateSelection();
-        try
-        {
-            List<AuditHistoryRow> page = await Task.Run(() => current.ReadNext());
-            if (IsDisposed || current != session) return;
+        List<AuditHistoryRow> page=null;Exception failure=null;
+        try{page=await Task.Run(() => current.ReadNext()).ConfigureAwait(false);}
+        catch(OperationCanceledException){}
+        catch(Exception error){failure=error;}
+        if(IsDisposed){current.Busy=false;current.Dispose();return;}
+        try{BeginInvoke(new Action(()=>FinishHistoryPage(current,page,failure)));}
+        catch(InvalidOperationException){current.Busy=false;current.Dispose();}
+    }
+
+    private void FinishHistoryPage(LoadSession current,List<AuditHistoryRow> page,Exception failure)
+    {
+        try {
+            if(IsDisposed||current!=session)return;
+            if(failure!=null){loadError="Không mở được báo cáo. "+failure.Message;current.Ended=true;return;}
+            if(page==null)return;
             updating = true;
             rows.SuspendLayout();
             try {
+                if(!current.Rendered){rows.Rows.Clear();current.Rendered=true;}
                 foreach (AuditHistoryRow item in page) {
+                    if(current!=session||current.Cancellation.IsCancellationRequested)break;
+                    if(!current.Criteria.Matches(item,current.Filter))continue;
                     int index = rows.Rows.Add(chosen.ContainsKey(Key(item)), String.IsNullOrEmpty(item.DossierDate) ? item.Period : item.DossierDate,
                         item.DossierNumber, String.IsNullOrEmpty(item.NotaryNumber) ? "—" : item.NotaryNumber, Preview(item.Attachments), Preview(item.Issue));
                     rows.Rows[index].Tag = item;
+                    rows.Rows[index].Cells[0].ReadOnly=!item.CanRetry;
                 }
             }
             finally { updating = false; rows.ResumeLayout(); }
         }
-        catch (OperationCanceledException) { }
-        catch (Exception error) {
-            if (!IsDisposed && current == session) { loadError = "Không mở được báo cáo. " + error.Message; current.Ended = true; }
-        }
+        catch (Exception error) {if(!IsDisposed&&current==session){loadError=error.Message;current.Ended=true;}}
         finally {
             current.Busy = false;
             if (IsDisposed || current != session) current.Dispose();
@@ -269,7 +295,7 @@ internal sealed class AuditHistoryDialog : Form
         }
     }
 
-    private static string Key(AuditHistoryRow item) { return item.Period + "|" + item.DossierId; }
+    private static string Key(AuditHistoryRow item) { string name=(item.Attachments??"").Normalize(NormalizationForm.FormKC).Trim().ToUpperInvariant();if(name.EndsWith(".PDF",StringComparison.Ordinal))name=name.Substring(0,name.Length-4);return item.DossierId + "|" + name; }
     private static string Preview(string text) { return text != null && text.Length > 160 ? text.Substring(0, 160) + "…" : text; }
 
     private void ShowDetails(AuditHistoryRow item)
@@ -289,7 +315,7 @@ internal sealed class AuditHistoryDialog : Form
     {
         var item = row.Tag as AuditHistoryRow;
         if (item == null) return;
-        if (Object.Equals(row.Cells[0].Value, true)) chosen[Key(item)] = item;
+        if (Object.Equals(row.Cells[0].Value, true) && item.CanRetry) chosen[Key(item)] = item;
         else chosen.Remove(Key(item));
     }
 
@@ -297,7 +323,7 @@ internal sealed class AuditHistoryDialog : Form
     {
         if (!selected) chosen.Clear();
         updating = true;
-        try { foreach (DataGridViewRow row in rows.Rows) { row.Cells[0].Value = selected; RememberSelection(row); } }
+        try { foreach (DataGridViewRow row in rows.Rows) { var item=row.Tag as AuditHistoryRow;row.Cells[0].Value = selected&&item!=null&&item.CanRetry; RememberSelection(row); } }
         finally { updating = false; }
         UpdateSelection();
     }
@@ -307,7 +333,7 @@ internal sealed class AuditHistoryDialog : Form
         if (updating) return;
         int selected = chosen.Count;
         retry.Enabled = selected > 0;
-        count.Text = loadError ?? String.Format("Đã tải {0} hồ sơ · Đã chọn {1}{2}", rows.Rows.Count, selected, IsLoading ? " · Đang tải…" : "");
+        count.Text = loadError ?? String.Format("Đã tải {0} dòng · Đã chọn {1}{2}", rows.Rows.Count, selected, IsLoading ? " · Đang tải…" : "");
     }
 
     private static string Field(string[] fields, Dictionary<string, int> header, string name)
@@ -318,7 +344,7 @@ internal sealed class AuditHistoryDialog : Form
 
     internal static List<AuditHistoryRow> ReadReport(string path)
     {
-        return ReadReportRows(path, CancellationToken.None).ToList();
+        return ReadReportRows(path, CancellationToken.None).GroupBy(r=>r.DossierId).Select(g=>g.Last()).ToList();
     }
 
     internal static void ValidateReport(string path)
@@ -344,33 +370,41 @@ internal sealed class AuditHistoryDialog : Form
             while (!input.EndOfData)
             {
                 cancellation.ThrowIfCancellationRequested();
-                string[] fields = input.ReadFields();
+                string[] fields;
+                try{fields=input.ReadFields();}catch(MalformedLineException){if(input.EndOfData)break;throw;}
+                if(fields==null)break;
                 string period = Field(fields, header, "Period");
                 string id = Field(fields, header, "DossierId");
                 DateTime month;
                 if (!Regex.IsMatch(id, @"\A[1-9][0-9]{0,31}\z") ||
                     !DateTime.TryParseExact(period, new[] { "MM/yyyy", "yyyy" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out month) ||
-                    month.Year < 1900 || !included.Add(period + "|" + id)) continue;
+                    month.Year < 1900) continue;
                 string upload = Field(fields, header, "UploadStatus");
                 string content = Field(fields, header, "ContentStatus");
                 string category = null;
                 string issue = content;
                 if (upload == "NOT_UPLOADED" || content == "NO_FILE") category = "Chưa có tệp đính kèm";
-                else if (upload == "RETRY_PENDING" || upload == "ERROR" || content == "NOT_CHECKED" ||
-                    Field(fields, header, "SignatureStatus") == "TOKEN_PERMISSION_DENIED") category = "Chưa kiểm tra xong";
-                else if (content == "REVIEW_DEFERRED") category = "Chưa đối chiếu PDF";
-                else if (ReadFailures.Contains(content) || HasAttachmentReadFailure(json, Field(fields, header, "AttachmentChecks")))
-                    category = "Chưa đọc được PDF";
+                else {
+                    string signature=Field(fields, header, "SignatureStatus");
+                    bool complete=signature=="SIGNED"||signature=="ALREADY_SIGNED";
+                    if(signature=="SEE_ATTACHMENT_CHECKS")try{
+                        var checks=json.DeserializeObject(Field(fields,header,"AttachmentChecks")) as object[];
+                        complete=checks!=null&&checks.Length>0&&checks.All(check=>{
+                            var record=check as Dictionary<string,object>;object value;
+                            return record!=null&&record.TryGetValue("SignatureStatus",out value)&&
+                                (Convert.ToString(value)=="SIGNED"||Convert.ToString(value)=="ALREADY_SIGNED");
+                        });
+                    }catch{complete=false;}
+                    if(!complete||upload=="RETRY_PENDING"||upload=="ERROR"||!String.IsNullOrWhiteSpace(Field(fields,header,"Error")))category="Chưa ký xong";
+                    else issue=signature=="ALREADY_SIGNED"?"Đã có chữ ký TC":"Đã ký TC";
+                }
                 if (category != null) issue = category;
-                else if (content == "MATCH") issue = "Khớp số công chứng";
-                else if (content == "MISMATCH") issue = "Sai số công chứng";
-                else if (content == "SKIPPED_SIGNED") issue = "Đã có chữ ký TC";
-                else if (content == "REVIEW_REQUIRED") issue = "Cần xem lại";
                 yield return new AuditHistoryRow {
                     DossierId = id, Period = period, DossierNumber = Field(fields, header, "DossierNumber"),
                     DossierDate = Field(fields, header, "DossierDate"), Attachments = Field(fields, header, "AttachmentNames"),
                     NotaryNumber = Field(fields, header, "NotaryNumber"),
-                    Issue = issue, Category = category, Error = Field(fields, header, "Error")
+                    Issue = issue, Category = category, Error = Field(fields, header, "Error"),Signature=Field(fields,header,"SignatureStatus"),
+                    RawChecks=Field(fields,header,"AttachmentChecks"),Origin=path
                 };
             }
         }

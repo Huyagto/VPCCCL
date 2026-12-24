@@ -1,6 +1,6 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-foreach($module in @('cenm_runtime.ps1','cenm_dates.ps1','cenm_batch.ps1','cenm_audit.ps1')){. (Join-Path $root $module)}
+foreach($module in @('cenm_runtime.ps1','cenm_dates.ps1','cenm_batch.ps1','cenm_audit.ps1')){. (Join-Path (Join-Path $root 'legacy/cenm') $module)}
 function Assert($Condition,$Message){if(-not $Condition){throw $Message}}
 $testRoot=Join-Path $root ('tests\results\audit-signed-fast-'+[guid]::NewGuid().ToString('N'))
 $saved=@{};foreach($name in @('CENM_DATA_DIR','CENM_RUN_LOG','CENM_LOG_DIR','TEMP','TMP')){$saved[$name]=[Environment]::GetEnvironmentVariable($name)}
@@ -16,6 +16,8 @@ function Invoke-WebDriver {
 }
 function Initialize-CenmAuditOcr {throw 'Sign-only must not initialize OCR'}
 function Invoke-CenmAuditTokenSign {$script:signChecks++;return 'ALREADY_SIGNED'}
+function Enter-CenmAuditTokenLease {param($SessionId,$RowId) return @{Owned=$true;SessionId=$SessionId;RowId=$RowId}}
+function Exit-CenmAuditTokenLease {}
 $Audit=@{SignOnly=$true}
 $driver=Get-ChildItem (Join-Path $root '.cenm-driver') -Filter chromedriver.exe -Recurse | Sort-Object @{Expression={[version]$_.Directory.Parent.Name};Descending=$true} | Select-Object -First 1
 $process=Start-Process -FilePath $driver.FullName -ArgumentList "--port=$port" -WindowStyle Hidden -PassThru
@@ -76,7 +78,7 @@ window.pcchs_hs_P_CHUYEN_HANG = () => {
     Invoke-CenmAudit -SessionId $id -FromYear 2020 -ToYear 2020 -ReportPath $report -DownloadDirectory $testRoot -CheckCachePath $cachePath -SignOnly
     $rows=@(Import-Csv -LiteralPath $report)
     Assert ($rows.Count -eq 3 -and @($rows|Where-Object SignatureStatus -ne ALREADY_SIGNED).Count -eq 0) 'Repeated signed audit lost dossier results'
-    Assert ((Invoke-WebDriver POST "/session/$id/execute/sync" @{script='return window.rowLoads;';args=@()}) -eq 3) 'Cached signed dossiers were reopened on the second run'
+    Assert ((Invoke-WebDriver POST "/session/$id/execute/sync" @{script='return window.rowLoads;';args=@()}) -eq 6) 'A new run trusted historical signatures without reading the current attachment list'
     $null=Invoke-WebDriver POST "/session/$id/execute/sync" @{script="window.signatureMode='unknown';";args=@()}
     $row=@{id='101';number='HS101';date='02/01/2020'};$result=Get-CenmAuditResult -Year 2020 -Period '01/2020' -Page 1 -Row $row
     Invoke-CenmAuditDossier -SessionId $id -Row $row -Result $result -DownloadDirectory $testRoot -Position @{} -Downloads $downloads -Token $token -Cache $cache -Totals $totals -SignOnly
@@ -84,7 +86,7 @@ window.pcchs_hs_P_CHUYEN_HANG = () => {
     $null=Invoke-WebDriver POST "/session/$id/execute/sync" @{script="window.signatureMode='ambiguous';renderAttachments();";args=@()}
     $attachments=Get-CenmAuditAttachments -SessionId $id -RowId '101'
     Assert ($attachments.files.Count -eq 2 -and @($attachments.files|Where-Object tcSigned -eq $true).Count -eq 0) 'Ambiguous duplicate names were silently treated as signed'
-    'PASS: actual Chrome loads each signed dossier once; both TC marks read together; no attachment clicks/sign attempts; second pass skips all cached dossiers; unknown/ambiguous signatures retain checked path. First 3 dossiers: '+[math]::Round($watch.Elapsed.TotalSeconds,2)+' seconds.'
+    'PASS: actual Chrome loads each signed dossier once; both TC marks read together; no attachment clicks/sign attempts; a new pass checks current attachments; unknown/ambiguous signatures retain checked path. First 3 dossiers: '+[math]::Round($watch.Elapsed.TotalSeconds,2)+' seconds.'
 } finally {
     if($id){try{$null=Invoke-WebDriver DELETE "/session/$id"}catch{}}
     if($process -and -not $process.HasExited){Stop-Process -Id $process.Id}

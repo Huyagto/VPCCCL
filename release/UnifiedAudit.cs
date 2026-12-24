@@ -1,74 +1,76 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Linq;
 using System.IO;
 using System.Diagnostics;
 using System.Text;
 using System.Web.Script.Serialization;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 internal sealed partial class AuditLauncher {
  readonly CheckBox resumeProgress=new CheckBox{Text="Tiếp tục lượt đang dở",Checked=true,AutoSize=true};
  bool resumeCurrentRun;
- ParallelLauncher parallelPanel;
- readonly string sharedLeaseName="shared-session-"+Guid.NewGuid().ToString("N")+".lease";
- Task<int> sharedHostTask;string hostCancel;
- volatile bool auditSessionReady;
- void ObserveSharedSessionLine(string line){if(line=="CENMAUDIT|EVENT|SESSION_READY")auditSessionReady=true;else if(line=="CENMAUDIT|BROWSER|CLOSED")auditSessionReady=false;}
+ readonly ProgressBar[] readerBars={new ProgressBar{Dock=DockStyle.Fill,Height=16},new ProgressBar{Dock=DockStyle.Fill,Height=16}};
+ readonly Label[] readerStates={new Label{Dock=DockStyle.Fill,AutoSize=true,Text="Chờ lượt Audit"},new Label{Dock=DockStyle.Fill,AutoSize=true,Text="Chờ lượt Audit"}};
+ readonly Label readerBenefit=new Label{AutoSize=true,Text="Một trình duyệt ký lần lượt; tiến độ và lịch sử được giữ tự động.",ForeColor=Color.FromArgb(29,78,216)};
+ int readAheadUsed;
  void BuildUnifiedTabs(){
-  runActions.Controls.Add(resumeProgress);
-  LoadRunSettings();
+  runActions.Controls.Add(resumeProgress);BuildMultiBrowserControls();LoadRunSettings();
   resumeProgress.CheckedChanged+=delegate{if(!running)status.Text=resumeProgress.Checked?"Sẽ tiếp tục các kỳ/hồ sơ đã lưu của tài khoản này.":"Sẽ bắt đầu lượt mới; báo cáo và tiến độ cũ vẫn được giữ.";};
-  var existing=Controls.Cast<Control>().ToArray();Controls.Clear();
-  var tabs=new TabControl{Dock=DockStyle.Fill};var audit=new TabPage("Audit · kiểm tra / ký TC");var parallel=new TabPage("Ký nhiều Chrome");
-  audit.Controls.AddRange(existing);tabs.TabPages.Add(audit);tabs.TabPages.Add(parallel);Controls.Add(tabs);
-  parallelPanel=new ParallelLauncher{TopLevel=false,FormBorderStyle=FormBorderStyle.None,Dock=DockStyle.Fill};
-  parallelPanel.AccountProvider=delegate{return username.Text.Trim();};
-  parallelPanel.LeasePath=Path.Combine(appData,sharedLeaseName);
-  parallelPanel.AuditDataRoot=appData;
-  parallelPanel.PrepareSource=PrepareSharedSource;
-  parallelPanel.ReleaseSource=ReleaseSharedSource;
-  parallel.Controls.Add(parallelPanel);parallelPanel.Show();
-  Text="CENM — Audit và ký nhiều Chrome";MinimumSize=new Size(1000,730);Width=Math.Max(Width,1180);
-  FormClosing+=delegate(object s,FormClosingEventArgs e){if(parallelPanel.IsRunning){e.Cancel=true;parallelPanel.StopFromHost();status.Text="Đang dừng phần ký nhiều Chrome…";}};
-  FormClosing+=delegate(object s,FormClosingEventArgs e){if(sharedHostTask!=null&&!sharedHostTask.IsCompleted){e.Cancel=true;if(!parallelPanel.IsRunning)ReleaseSharedSource();}};
-  FormClosed+=delegate{parallelPanel.Dispose();};
- }
- async Task<bool> PrepareSharedSource(){
-  if(running){
-   status.Text="Đang chờ phiên Audit đăng nhập xong…";
-   var deadline=DateTime.UtcNow.AddSeconds(150);
-   while(running&&!auditSessionReady&&DateTime.UtcNow<deadline&&!parallelPanel.StopRequested)await Task.Delay(200);
-   if(parallelPanel.StopRequested)return false;
-   if(running&&auditSessionReady)return true;
-   if(running){status.Text="Audit chưa sẵn sàng; xem lỗi ở thẻ Audit trước khi chạy phần nhiều Chrome.";return false;}
+  Control statusBar=resultsCard.GetControlFromPosition(0,1);resultsCard.Controls.Remove(statusBar);
+  var pipeline=new TableLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,ColumnCount=1,RowCount=4,Margin=new Padding(0,0,0,8)};
+  pipeline.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+  pipeline.Controls.Add(statusBar,0,0);
+  var readers=new TableLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,ColumnCount=3,RowCount=2,Margin=new Padding(0,4,0,4)};
+  readers.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,115));readers.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,180));readers.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+  for(int i=0;i<2;i++){
+   readerNames[i].Text=i==0?"Brave":"Edge";readers.Controls.Add(readerNames[i],0,i);
+   readers.Controls.Add(readerBars[i],1,i);readers.Controls.Add(readerStates[i],2,i);
   }
-  if(sharedHostTask!=null&&!sharedHostTask.IsCompleted){status.Text="Phiên cũ đang đóng; chờ một chút rồi chạy lại.";return false;}
-  string account=username.Text.Trim(),secret=password.Text;
-  if(String.IsNullOrWhiteSpace(account)||String.IsNullOrEmpty(secret)){status.Text="Nhập tài khoản và mật khẩu trong thẻ Audit để mở phiên dùng chung.";return false;}
-  hostCancel=Path.Combine(appData,"host-cancel-"+Guid.NewGuid().ToString("N"));cancelFile=hostCancel;pinRequestFile=hostCancel+".pin-request";
-  var ready=new TaskCompletionSource<bool>();
-  IProgress<string> progress=new Progress<string>(line=>{ShowProgress(line);if(line=="CENMAUDIT|EVENT|SESSION_READY")ready.TrySetResult(true);});
-  string report=Path.Combine(appData,"host-"+Guid.NewGuid().ToString("N")+".csv");int y=(int)fromYear.Value;
-  start.Enabled=false;chromeTimer.Start();status.Text="Đang mở phiên CENM dùng chung…";
-  sharedHostTask=Task.Run(()=>{try{return RunWorker(appData,y,y,report,account,secret,false,"","",null,progress,1,12,false,true,null,true);}finally{ready.TrySetResult(false);}});
-  var cleanup=sharedHostTask.ContinueWith(task=>{if(!IsDisposed&&IsHandleCreated)BeginInvoke(new Action(()=>{if(!running){start.Enabled=true;chromeTimer.Stop();ClearBrowser();}}));},TaskScheduler.Default);
-  return await ready.Task;
+  var lanePanel=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,AutoScroll=true,MaximumSize=new Size(0,200),FlowDirection=FlowDirection.TopDown,WrapContents=false};lanePanel.Controls.Add(readers);lanePanel.Controls.Add(configuredLanes);lanePanel.Visible=false;readers.Visible=false;configuredLanes.Visible=false;
+  multiBrowser.CheckedChanged+=delegate{readers.Visible=!multiBrowser.Checked;configuredLanes.Visible=multiBrowser.Checked;};
+  pipeline.Controls.Add(lanePanel,0,1);pipeline.Controls.Add(readerBenefit,0,2);resultsCard.Controls.Add(pipeline,0,1);
+  Text="CENM Audit v"+System.Reflection.Assembly.GetExecutingAssembly().GetName().Version.ToString(3)+" · Ký TC một trình duyệt";
+  MinimumSize=new Size(1000,730);Width=Math.Max(Width,1180);
  }
- void ReleaseSharedSource(){if(sharedHostTask!=null&&!sharedHostTask.IsCompleted&&hostCancel!=null)try{File.WriteAllText(hostCancel,"");}catch(IOException){}}
+ void ResetReaders(bool enabled){
+  if(multiBrowser.Checked){readerBenefit.Text="Mỗi tiến trình có năm/phạm vi/nhiệm vụ riêng. Bấm Cấu hình tiến trình để thay đổi.";BuildLaneViews(browserPlan);return;}
+  for(int i=0;i<2;i++)readerNames[i].Text="Đọc trước "+(i+1);
+  readAheadUsed=0;readerBenefit.Text="Một trình duyệt ký lần lượt; không mở phiên phụ hoặc đọc trước. Giữ Tiếp tục lượt đang dở để dùng lịch sử đã lưu.";
+  for(int i=0;i<2;i++){readerBars[i].Value=0;readerStates[i].Text=enabled?"Chờ Audit đăng nhập…":"Không sử dụng trong chế độ này";}
+ }
+ void ReceiveReader(int lane,string line){
+  if(IsDisposed||Disposing)return;
+  if(InvokeRequired){if(IsHandleCreated)BeginInvoke(new Action(()=>ReceiveReader(lane,line)));return;}
+  if(lane<1||lane>2)return;int i=lane-1;
+  string[] fields=line.Split('|');if(fields.Length<2||fields[0]!="CENMREADER")return;
+  if(fields[1]=="STATE"&&fields.Length>=3){readerStates[i].Text=String.Join("|",fields.Skip(2));return;}
+  if(fields[1]=="METER"&&(fields.Length==8||fields.Length==9)){
+   int page,total,read,signed,empty,pending;
+   if(!Int32.TryParse(fields[2],out page)||!Int32.TryParse(fields[3],out total)||!Int32.TryParse(fields[4],out read)||!Int32.TryParse(fields[5],out signed)||!Int32.TryParse(fields[6],out empty)||!Int32.TryParse(fields[7],out pending)||total<1||page<0||read<0||signed<0||empty<0||pending<0)return;
+   int percent;if(fields.Length==9){if(!Int32.TryParse(fields[8],out percent))return;}else{percent=page*100/total;}
+   readerBars[i].Value=Math.Max(0,Math.Min(100,percent));
+   readerStates[i].Text=String.Format("Trang {0}/{1} · Đọc {2} · Đã ký {3} · Trống {4} · Cần kiểm tra/ký {5}",page,total,read,signed,empty,pending);
+  }
+ }
+ void ReceiveReadAheadUsed(){
+  if(IsDisposed||Disposing)return;
+  if(InvokeRequired){if(IsHandleCreated)BeginInvoke(new Action(ReceiveReadAheadUsed));return;}
+  readAheadUsed++;readerBenefit.Text="Đọc trước đã giúp Audit bỏ qua mở "+readAheadUsed+" hồ sơ đã ký hoặc chưa có tệp.";
+ }
  void LoadRunSettings(){
   string directory=Path.Combine(appData,"preferences");if(!Directory.Exists(directory))return;
   foreach(string file in Directory.GetFiles(directory,"settings-*.json").OrderByDescending(p=>p))try{
    var values=new JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,object>>(File.ReadAllText(file,Encoding.UTF8));
    int first=Convert.ToInt32(values["FirstYear"]),last=Convert.ToInt32(values["LastYear"]),parts=Convert.ToInt32(values["Sections"]);
    if(first<1900||last>9999||first>last||parts<1||parts>12)continue;
-   fromYear.Value=first;toYear.Value=last;sessionCount.Value=parts;sign.Checked=Convert.ToBoolean(values["SignOnly"]);review.Checked=!sign.Checked;resumeProgress.Checked=Convert.ToBoolean(values["Resume"]);return;
+   string browser=values.ContainsKey("Browser")?Convert.ToString(values["Browser"]):"Chrome";if(!singleBrowser.Items.Contains(browser))browser="Chrome";singleBrowser.SelectedItem=browser;standaloneBrowser=browser;
+   fromYear.Value=first;toYear.Value=last;sessionCount.Value=parts;sign.Checked=true;resumeProgress.Checked=Convert.ToBoolean(values["Resume"]);multiBrowser.Checked=false;sessionCount.Enabled=fromYear.Enabled=toYear.Enabled=!multiBrowser.Checked;return;
   }catch{}
  }
  void SaveRunSettings(){try{
   string directory=Path.Combine(appData,"preferences");Directory.CreateDirectory(directory);
   string path=Path.Combine(directory,"settings-"+DateTime.UtcNow.ToString("yyyyMMddHHmmssfffffff")+"-"+Guid.NewGuid().ToString("N")+".json");
-  File.WriteAllText(path,new JavaScriptSerializer().Serialize(new {FirstYear=(int)fromYear.Value,LastYear=(int)toYear.Value,Sections=(int)sessionCount.Value,SignOnly=sign.Checked,Resume=resumeProgress.Checked}),new UTF8Encoding(true));
+  File.WriteAllText(path,new JavaScriptSerializer().Serialize(new {FirstYear=(int)fromYear.Value,LastYear=(int)toYear.Value,Sections=(int)sessionCount.Value,SignOnly=sign.Checked,Resume=resumeProgress.Checked,MultiBrowser=false,Browser=standaloneBrowser}),new UTF8Encoding(true));
   foreach(string old in Directory.GetFiles(directory,"settings-*.json").OrderByDescending(p=>p).Skip(3))try{File.Delete(old);}catch(IOException){}
  }catch(Exception error){AppendLog("Chưa lưu được lựa chọn lượt chạy: "+error.Message);}}
 }

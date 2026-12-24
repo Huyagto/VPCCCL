@@ -5,7 +5,7 @@ $buildTemporary = Join-Path $PSScriptRoot '.build-temp'
 $null = [IO.Directory]::CreateDirectory($buildTemporary)
 $env:TEMP = $buildTemporary
 $env:TMP = $buildTemporary
-$version = [IO.File]::ReadAllText((Join-Path $root 'VERSION')).Trim()
+$version = [IO.File]::ReadAllText((Join-Path $root 'legacy/cenm/VERSION')).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'VERSION phai co dang major.minor.patch, vi du 1.1.0.' }
 if($EditionSlug -and $EditionSlug -notmatch '^[A-Za-z0-9-]+$'){throw 'EditionSlug chi duoc chua chu, so va dau gach ngang.'}
 $OutputName = 'CENMScan-v' + $version + $(if($EditionSlug){'-'+$EditionSlug}else{''}) + '.exe'
@@ -22,13 +22,13 @@ New-Item -ItemType Directory -Path $dist -Force | Out-Null
 $output = Join-Path $dist $OutputName
 $arguments = @('/nologo','/target:winexe','/platform:x64','/optimize+', '/codepage:65001', '/reference:System.Windows.Forms.dll',
     ('/win32manifest:' + (Join-Path $PSScriptRoot 'app.manifest')), ('/out:' + $output))
-foreach ($file in @('click_login.ps1','cenm_webdriver.ps1','cenm_dates.ps1','cenm_batch.ps1','cenm_ui.ps1','cenm_client.ps1','cenm_client_rows.ps1','cenm_client_jobs.ps1','cenm_windows.ps1','CenmChromeWindows.cs','cenm_history.ps1','cenm_errors.ps1','cenm_runtime.ps1')) {
-    $arguments += '/resource:' + (Join-Path $root $file) + ',' + $file
+foreach ($file in @('cenm_scan_state.ps1','cenm_scan_queue_ui.ps1','click_login.ps1','cenm_webdriver.ps1','cenm_dates.ps1','cenm_batch.ps1','cenm_ui.ps1','cenm_client.ps1','cenm_client_rows.ps1','cenm_client_jobs.ps1','cenm_windows.ps1','CenmChromeWindows.cs','cenm_history.ps1','cenm_errors.ps1','cenm_runtime.ps1')) {
+    $arguments += '/resource:' + (Join-Path (Join-Path $root 'legacy/cenm') $file) + ',' + $file
 }
 $arguments += '/resource:' + $driver.FullName + ',chromedriver.exe'
-$arguments += '/resource:' + (Join-Path $root 'CenmHistoryReader.cs') + ',CenmHistoryReader.cs'
+$arguments += '/resource:' + (Join-Path $root 'legacy/cenm/CenmHistoryReader.cs') + ',CenmHistoryReader.cs'
 $arguments += '/resource:' + $buildFile + ',driver-build.txt'
-$arguments += '/resource:' + (Join-Path $root 'VERSION') + ',VERSION'
+$arguments += '/resource:' + (Join-Path $root 'legacy/cenm/VERSION') + ',VERSION'
 $editionFile=$null
 if($EditionSlug){
     if([string]::IsNullOrWhiteSpace($EditionTitle)){$EditionTitle=$EditionSlug}

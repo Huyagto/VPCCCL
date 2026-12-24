@@ -1,8 +1,8 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_runtime.ps1')
-. (Join-Path $root 'cenm_audit.ps1')
-. (Join-Path $root 'cenm_errors.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_runtime.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_audit.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_errors.ps1')
 $testRoot=Join-Path $PSScriptRoot ('results/audit-resume-'+[guid]::NewGuid().ToString('N'))
 $null=[IO.Directory]::CreateDirectory($testRoot)
 $report=Join-Path $testRoot 'month.csv'
@@ -23,6 +23,7 @@ function Invoke-CenmAuditDossier {
  $script:reads+=@($Row.id)
  $Result.NotaryNumber=$Row.id;$Result.UploadStatus='UPLOADED';$Result.ContentStatus='REVIEW_DEFERRED';$Result.SignatureStatus='ALREADY_SIGNED'
  $Result.AttachmentChecks='[{"Name":"fixture","SignatureStatus":"ALREADY_SIGNED"}]'
+ $Result.AttachmentNames='fixture'
  $Totals.AlreadySigned++
  if($script:cancelAfter -gt 0 -and $script:reads.Count -eq $script:cancelAfter){$script:stop=$true}
 }
@@ -45,7 +46,7 @@ Invoke-CenmAudit -SessionId fixture -FromYear 2020 -ToYear 2020 -FirstMonth 5 -L
 if(($script:reads -join ',') -ne '104,105,106' -or ($script:jumps -join ',') -ne '2'){throw 'Legacy partial-page resume lost the unfinished rows'}
 $mixed=Join-Path $testRoot 'multi-file.csv'
 $row=Import-Csv $report|Select-Object -First 1
-$row.SignatureStatus='SEE_ATTACHMENT_CHECKS';$row.AttachmentChecks='[{"SignatureStatus":"ALREADY_SIGNED"},{"SignatureStatus":"SIGNED"}]'
+$row.SignatureStatus='SEE_ATTACHMENT_CHECKS';$row.AttachmentNames='A | B';$row.AttachmentChecks='[{"Name":"A","SignatureStatus":"ALREADY_SIGNED"},{"Name":"B","SignatureStatus":"SIGNED"}]'
 $row|Export-Csv $mixed -NoTypeInformation -Encoding UTF8
 Write-CenmStatusSnapshot -Path ($mixed+'.progress') -Json '{"State":"running","Message":"fixture","Scope":"2020|2020|5|5|True","Period":"2020","Page":1,"Total":1,"Rows":"101","CompletedPeriods":{"2020":true}}'
 $script:reads=@()

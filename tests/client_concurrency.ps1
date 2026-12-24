@@ -1,6 +1,6 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-. (Join-Path $root 'cenm_runtime.ps1')
+. (Join-Path $root 'legacy/cenm/cenm_runtime.ps1')
 $testRoot=Join-Path $env:TEMP ('cenm-client-concurrency-'+[guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory -Path $testRoot
 $saved=@{};foreach($name in @('CENM_DATA_DIR','CENM_RUN_LOG','CENM_LOG_DIR','CENM_SHARED_ROW_LOCK_DIR')){$saved[$name]=[Environment]::GetEnvironmentVariable($name)}
@@ -10,7 +10,7 @@ try{
     $other=Enter-CenmUploadRowLock 'different-dossier' -WaitSeconds 0
     $other.Dispose()
     $entry=Join-Path $testRoot 'probe.ps1'
-    $text='$ErrorActionPreference=''Stop''; . '''+(Join-Path $root 'cenm_runtime.ps1').Replace("'","''")+'''; try{$lock=Enter-CenmUploadRowLock ''shared-dossier'' -WaitSeconds 0;$lock.Dispose();''acquired''|Set-Content (Join-Path $PSScriptRoot ''result.txt'')}catch{''blocked''|Set-Content (Join-Path $PSScriptRoot ''result.txt'')}'
+    $text='$ErrorActionPreference=''Stop''; . '''+(Join-Path $root 'legacy/cenm/cenm_runtime.ps1').Replace("'","''")+'''; try{$lock=Enter-CenmUploadRowLock ''shared-dossier'' -WaitSeconds 0;$lock.Dispose();''acquired''|Set-Content (Join-Path $PSScriptRoot ''result.txt'')}catch{''blocked''|Set-Content (Join-Path $PSScriptRoot ''result.txt'')}'
     [IO.File]::WriteAllText($entry,$text,[Text.UTF8Encoding]::new($true))
     foreach($expected in @('blocked','acquired')){
         if($expected -eq 'acquired'){$guard.Dispose()}

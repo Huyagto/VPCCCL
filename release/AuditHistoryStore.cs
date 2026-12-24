@@ -28,7 +28,8 @@ internal sealed class AuditHistoryStore
 
     internal IEnumerable<string> RecentReports()
     {
-        return Directory.EnumerateFiles(ReportDirectory, "*.csv")
+        var progress=Path.Combine(Root,"progress");
+        return Directory.EnumerateFiles(ReportDirectory, "*.csv").Concat(Directory.Exists(progress)?Directory.EnumerateFiles(progress,"*.csv",SearchOption.AllDirectories):Enumerable.Empty<string>())
             .OrderByDescending(File.GetLastWriteTimeUtc).ThenBy(path => path, StringComparer.OrdinalIgnoreCase);
     }
 
