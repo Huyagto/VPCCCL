@@ -10,9 +10,20 @@
 /CENMScan-backup/
 /release/.build-temp/
 __pycache__/
+.venv/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 
 # Local credentials and work queues must stay on the user's machine.
 credentials.xml
 login.xml
 /queue-*/
 /CENMParallel/
+
+# Office installers are distributed through GitHub Releases.
+/dist/VPCCOffice-v*.exe
+/dist/VPCCOffice-v*.exe.SHA256.txt
+/dist/VPCCOffice-v*.manifest.json
+/dist/VPCCOffice-*-win64.zip
+*.spec

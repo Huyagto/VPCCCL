@@ -1,0 +1,36 @@
+﻿# Mã nguồn VPCC Office
+
+VPCC Office 1.0.0 là ứng dụng Windows quản lý tài liệu, chỉnh sửa PDF trên bản nháp, in và tra cứu CENM. Bản phát hành chạy độc lập với Python. Xem [hướng dẫn sử dụng](USER-GUIDE.txt).
+
+Chạy mã nguồn từ thư mục gốc:
+
+```powershell
+.\.venv\Scripts\python.exe office\main.py
+```
+
+`main.py` chỉ khởi chạy package `vpcc_office`:
+
+- `database/`: kết nối SQLite, nâng schema, catalog tài liệu và lịch sử.
+- `services/`: các nghiệp vụ tài khoản, tài liệu, mở CENM và dọn log.
+- `pdf/`: dựng lớp ký số, in, chèn nội dung và xóa vùng.
+- `ui/`: cửa sổ chính, đăng nhập và các hộp thoại.
+- `app.py`, `config.py`: vòng đời và cấu hình dùng chung.
+
+Dữ liệu nằm ngoài mã nguồn tại `%LOCALAPPDATA%\VPCCOffice-Python-Demo`; tiếp tục dùng database/tài khoản/PDF cũ. Hướng dẫn đầy đủ ở [PYTHON-DEMO.md](PYTHON-DEMO.md) và [SQLite](../docs/SQLITE.md).
+
+Bản C#/PowerShell trước đây nằm trong `legacy/dotnet/`, không dùng cho bản phát hành hiện tại.
+
+## Đóng gói Windows
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r office\requirements-build.txt
+powershell -NoProfile -ExecutionPolicy Bypass -File release\build-office.ps1
+```
+
+Cung cấp ChromeDriver tại `.cenm-driver/<version>/chromedriver-win64/chromedriver.exe` trước khi build, hoặc dùng driver hiện có của Audit. Gói không chứa tài khoản, PDF hoặc lịch sử CENM.
+
+Build tạo EXE, ZIP, manifest và SHA256 trong `dist`. EXE được tự kiểm tra trên dữ liệu tạm trước khi tạo gói. Chứng thư ký mã nhà phát hành chưa được cấu hình.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_office_*.py" -v
+```
