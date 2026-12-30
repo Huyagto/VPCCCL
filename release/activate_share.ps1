@@ -7,6 +7,15 @@ if (-not (Test-Path -LiteralPath $exe)) { throw 'Office executable is missing fr
 $connection = Join-Path $folder 'office-connection.json'
 if (-not (Test-Path -LiteralPath $connection)) {
     $source = Join-Path $folder 'DU-LIEU-CHO-KICH-HOAT'
+    if (-not (Test-Path -LiteralPath $source)) {
+        Expand-Archive -LiteralPath (Join-Path $folder 'DU-LIEU-CHO-KICH-HOAT.zip') -DestinationPath $source
+    }
+    $manifest = Get-Content -LiteralPath (Join-Path $source 'snapshot-sha256.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($entry in $manifest.PSObject.Properties) {
+        $target = [IO.Path]::GetFullPath((Join-Path $source $entry.Name))
+        if (-not $target.StartsWith(([IO.Path]::GetFullPath($source).TrimEnd('\')+'\'),[StringComparison]::OrdinalIgnoreCase)) { throw 'Snapshot path is outside the source folder.' }
+        if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ine $entry.Value) { throw 'Snapshot file checksum mismatch.' }
+    }
     $arguments = @('--prepare-shared','--folder',('"'+$folder+'"'),'--source',('"'+$source+'"'),'--legacy-root',('"'+(Join-Path $source 'cenm')+'"'),'--share-path','"\\PC-SCAN\scan_2025\VPCCOffice"')
     $prepare = Start-Process -FilePath $exe -ArgumentList $arguments -WindowStyle Hidden -PassThru -Wait
     if ($prepare.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $connection)) { throw 'Shared data preparation failed. Original snapshot is preserved.' }

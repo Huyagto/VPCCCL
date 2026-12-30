@@ -5,6 +5,10 @@ import json
 import os
 import shutil
 import sys
+import sqlite3
+import tempfile
+import zipfile
+from contextlib import closing
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'office'))
@@ -16,17 +20,47 @@ from vpcc_office.version import VERSION
 def main():
     destination = Path(sys.argv[1])
     destination.mkdir(parents=True, exist_ok=True)
-    snapshot = destination/'DU-LIEU-CHO-KICH-HOAT'
+    snapshot = destination/'DU-LIEU-CHO-KICH-HOAT.zip'
     if snapshot.exists(): raise RuntimeError('Snapshot already exists; do not merge or overwrite it')
-    staging = ROOT/'release/.build-temp'/('share-source-'+VERSION)
-    if staging.exists(): raise RuntimeError('Local verified source snapshot already exists; inspect it before restaging')
-    copy_local(data_directory(), staging, legacy_root=ROOT)
-    shutil.copytree(staging,snapshot)
+    from PySide6.QtCore import QLockFile
+    from vpcc_office.integrations.cenm import active_legacy_tools
+    if active_legacy_tools(): raise RuntimeError('Close all CENM sessions before taking a snapshot')
+    source_root=data_directory()
+    lock=QLockFile(str(source_root/'office.lock'));lock.setStaleLockTime(0)
+    if not lock.tryLock(0): raise RuntimeError('Office source is in use')
     checked=0
-    for path in staging.rglob('*'):
-        if path.is_file():
-            if hashlib.sha256(path.read_bytes()).digest()!=hashlib.sha256((snapshot/path.relative_to(staging)).read_bytes()).digest(): raise RuntimeError('Snapshot checksum mismatch')
-            checked+=1
+    local_archive=ROOT/'release/.build-temp'/('share-source-'+VERSION+'.zip')
+    checks={}
+    try:
+        with tempfile.TemporaryDirectory(prefix='office-share-backup-') as temporary:
+            database=Path(temporary)/'office.sqlite3'
+            with closing(sqlite3.connect(source_root/'office.sqlite3')) as original,closing(sqlite3.connect(database)) as backup:
+                original.backup(backup)
+                if backup.execute('PRAGMA quick_check').fetchone()[0]!='ok':raise RuntimeError('Database backup is invalid')
+            with zipfile.ZipFile(local_archive,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=3) as package:
+                def add(path,name):
+                    nonlocal checked
+                    if path.is_symlink() or path.is_junction():raise RuntimeError('Snapshot contains an external file link')
+                    content=path.read_bytes()
+                    checks[name]=hashlib.sha256(content).hexdigest()
+                    package.writestr(name,content)
+                    checked+=1
+                    if checked%10000==0:print('Archived files: '+str(checked),flush=True)
+                add(database,'office.sqlite3')
+                for name in ('documents','trash','backups'):
+                    for path in (source_root/name).rglob('*'):
+                        if path.is_file():add(path,path.relative_to(source_root).as_posix())
+                operational={'CENMAudit':('BaoCao','progress','signing-journal','imports','DocTruoc'),'CENMScan-backup':('history','scan-progress','queue-state')}
+                for tool,names in operational.items():
+                    for name in names:
+                        for path in (ROOT/tool/name).rglob('*'):
+                            if path.is_file():add(path,'cenm/'+path.relative_to(ROOT).as_posix())
+                package.writestr('snapshot-sha256.json',json.dumps(checks,indent=2))
+    finally:lock.unlock()
+    shutil.copy2(local_archive,snapshot)
+    if hashlib.sha256(local_archive.read_bytes()).digest()!=hashlib.sha256(snapshot.read_bytes()).digest():raise RuntimeError('Shared snapshot hash differs')
+    with zipfile.ZipFile(snapshot) as package:
+        if package.testzip():raise RuntimeError('Shared snapshot ZIP verification failed')
     for name in (f'VPCCOffice-v{VERSION}.exe',f'VPCCOffice-v{VERSION}.exe.SHA256.txt',f'VPCCOffice-{VERSION}-win64.msi',f'VPCCOffice-{VERSION}-win64.msi.SHA256.txt'):
         source=ROOT/'dist'/name; target=destination/name
         if target.exists(): raise RuntimeError('Release file already exists; do not overwrite a shared running app')
