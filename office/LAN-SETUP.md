@@ -11,8 +11,8 @@ Office 1.2.0 dùng một dịch vụ HTTPS để nhiều máy cùng truy cập d
 Ví dụ máy giữ kho có thư mục cục bộ `D:\Office`, được chia sẻ thành `\\MAY-KHO\Office`. Thay các đường dẫn bằng vị trí thực tế. Thực hiện trên chính máy giữ thư mục, đóng Office và các phiên CENM trước khi sao chép.
 
 ```powershell
-.\VPCCOffice-v1.2.0.exe --prepare-shared --folder 'D:\Office' --source "$env:LOCALAPPDATA\VPCCOffice-Python-Demo" --share-path '\\MAY-KHO\Office' --legacy-root 'D:\VPCCCL'
-.\VPCCOffice-v1.2.0.exe --serve --folder 'D:\Office'
+.\VPCCOffice-v1.3.0.exe --prepare-shared --folder 'D:\Office' --source "$env:LOCALAPPDATA\VPCCOffice-Python-Demo" --share-path '\\MAY-KHO\Office' --legacy-root 'D:\VPCCCL'
+.\VPCCOffice-v1.3.0.exe --serve --folder 'D:\Office'
 ```
 
 Lệnh đầu sao chép database bằng SQLite Backup API và xác minh SHA256 các PDF; giữ nguyên dữ liệu nguồn. Sao chép các thư mục báo cáo, tiến độ và nhật ký ký cũ nếu `--legacy-root` có dữ liệu. Không sao chép PIN, mật khẩu CENM, browser profile hoặc worker đang chạy. Kho đích đã tồn tại sẽ bị từ chối ghi đè. Thông tin kiểm chứng ở `VPCCOffice-data/migration.json`.
@@ -23,7 +23,7 @@ Nếu Windows chặn kết nối, quản trị cấu hình firewall **TCP 8765, 
 
 ## Trên các máy sử dụng
 
-Mở `\\MAY-KHO\Office\VPCCOffice-v1.2.0.exe`. App đọc config cạnh EXE, đăng nhập tài khoản đã sao chép lên kho chung. Thanh trạng thái ghi địa chỉ kho chung. Nhiều máy có thể chỉnh sửa các bản nháp và lưu thành những phiên bản riêng; không ghi đè bản gốc. Máy khách chỉ giữ bộ đệm PDF để hiển thị trong hồ sơ Windows của người đó. Nhấn **Làm mới danh sách** để nhận thay đổi từ máy khác.
+Mở `\\MAY-KHO\Office\VPCCOffice-v1.3.0.exe`. App đọc config cạnh EXE, đăng nhập tài khoản đã sao chép lên kho chung. Thanh trạng thái ghi địa chỉ kho chung. Nhiều máy có thể chỉnh sửa các bản nháp và lưu thành những phiên bản riêng; không ghi đè bản gốc. Máy khách chỉ giữ bộ đệm PDF để hiển thị trong hồ sơ Windows của người đó. Nhấn **Làm mới danh sách** để nhận thay đổi từ máy khác.
 
 Chế độ **Kho chung và tra cứu CENM** yêu cầu mật khẩu hiện tại đăng nhập được cả kho Office và CENM. Chế độ chỉ kho chung dùng tài khoản Office; Scan/Ký đăng nhập CENM riêng trong mô-đun như trước. Không coi đăng nhập kho chung là bằng chứng đã xác thực CENM.
 
