@@ -94,7 +94,7 @@ $emptyReport=Join-Path $test 'empty.csv'
 Invoke-CenmAudit fixture -FromYear 2025 -ToYear 2025 -FirstMonth 3 -LastMonth 3 -ReportPath $emptyReport -DownloadDirectory $test -SignOnly -Resume
 $latest=@(Get-CenmAuditLatestRows $emptyReport)
 Assert ($latest.Count -eq 1 -and (Test-CenmAuditRowComplete $latest[0]) -and $latest[0].SignatureStatus -eq 'SOURCE_FILE_EMPTY') 'Empty source kept period incomplete'
-$assembly=[Reflection.Assembly]::LoadFile((Join-Path $root 'dist/CENMAudit-v1.10.12.exe'))
+$assembly=[Reflection.Assembly]::LoadFile((Join-Path $root 'dist/CENMAudit-v1.10.13.exe'))
 $verified=$assembly.GetType('AuditCompletion').GetMethod('RowVerified',[Reflection.BindingFlags]'Static,NonPublic')
 $columns=@($latest[0].PSObject.Properties.Name);$header=New-Object 'Collections.Generic.Dictionary[string,int]'
 for($i=0;$i -lt $columns.Count;$i++){$header.Add($columns[$i],$i)}

@@ -1,0 +1,13 @@
+CENM Audit 1.10.13 — Ký hồ sơ theo ngày
+
+1. Mở CENMAudit-v1.10.13.exe và nhập tài khoản CENM/PIN như bình thường.
+2. Tích Ký trong ngày cạnh nút Lịch sử ký.
+3. Chọn hoặc nhập ngày/tháng/năm tại ô dd/MM/yyyy. Ví dụ 28/12/2026.
+4. Bấm Bắt đầu ký và kiểm tra ngày trong hộp xác nhận trước khi đồng ý.
+
+Chế độ này chỉ lấy và ký hồ sơ của đúng ngày đã chọn, duyệt đầy đủ các trang.
+Nếu CENM trả hồ sơ ngoài ngày hoặc thiếu ngày, ứng dụng dừng để kiểm tra, không gửi ký hồ sơ đó.
+Mỗi tài khoản/ngày có tiến độ riêng; Tiếp tục lượt đang dở chỉ tiếp tục ngày đó, không dùng tiến độ tháng/năm.
+Tệp đã ký vẫn được bỏ qua; nguồn PDF rỗng/không có vẫn bỏ qua theo quy tắc hiện tại.
+
+Bỏ tích Ký trong ngày để chạy theo khoảng năm như trước. Không thay đổi tiến độ cũ hoặc signing-journal.

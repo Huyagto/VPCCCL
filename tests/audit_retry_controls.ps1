@@ -3,7 +3,7 @@ Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 $root=Split-Path $PSScriptRoot -Parent
 $test=Join-Path $PSScriptRoot ('results/retry-controls-'+[guid]::NewGuid().ToString('N'));$null=[IO.Directory]::CreateDirectory($test)
 $env:CENM_AUDIT_DATA_DIR=$test
-$a=[Reflection.Assembly]::LoadFile((Join-Path $root 'dist/CENMAudit-v1.10.12.exe'))
+$a=[Reflection.Assembly]::LoadFile((Join-Path $root 'dist/CENMAudit-v1.10.13.exe'))
 $f=[Reflection.BindingFlags]'Instance,Static,Public,NonPublic';$t=$a.GetType('AuditLauncher')
 $form=[Activator]::CreateInstance($t,$true)
 try{

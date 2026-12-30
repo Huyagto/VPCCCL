@@ -14,14 +14,20 @@ internal static class AuditResumeStore {
   string path=resume?Directory.GetFiles(directory,"*.csv").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault():null;
   return path??Path.Combine(directory,DateTime.UtcNow.ToString("yyyyMMddHHmmssfffffff")+"-"+Guid.NewGuid().ToString("N")+".csv");
  }
+ internal static string DayPart(string root,string account,string day,bool resume){
+  DateTime value=DateTime.ParseExact(day,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+  string directory=Path.Combine(root,"progress",AccountKey(account),"sign","day",value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture));Directory.CreateDirectory(directory);
+  return (resume?Directory.GetFiles(directory,"*.csv").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault():null)??Path.Combine(directory,DateTime.UtcNow.ToString("yyyyMMddHHmmssfffffff")+"-"+Guid.NewGuid().ToString("N")+".csv");
+ }
  internal static Dictionary<string,object> Latest(string report){
   string directory=Path.GetDirectoryName(report);if(!Directory.Exists(directory))return null;
   foreach(string path in Directory.GetFiles(directory,Path.GetFileName(report)+".progress.s*.json").OrderByDescending(p=>p)){
    try{var state=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(File.ReadAllText(path,Encoding.UTF8));if(state!=null&&state.ContainsKey("State"))return state;}catch{}
   }return null;
  }
- internal static bool Completed(string report,IProgress<string> progress){
+ internal static bool Completed(string report,IProgress<string> progress,string exactDate=null){
   var state=Latest(report);if(state==null||!File.Exists(report)||Convert.ToString(state["State"])!="completed"||!AuditCompletion.IsVerified(report,state))return false;
+  if(exactDate!=null&&(!state.ContainsKey("Scope")||!Convert.ToString(state["Scope"]).EndsWith("|day:"+exactDate,StringComparison.Ordinal)))return false;
   var totals=state.ContainsKey("Totals")?state["Totals"] as Dictionary<string,object>:null;
   if(totals!=null&&Number(totals,"AlreadySigned")==0&&Number(totals,"SignedFiles")==0&&Convert.ToInt32(state["Count"])>Number(totals,"NO_FILE")){
    try{var counts=ReadSignatureCounts(report);totals["AlreadySigned"]=counts[0];totals["SignedFiles"]=counts[1];}catch{}

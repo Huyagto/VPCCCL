@@ -1,6 +1,6 @@
 ﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-foreach($entry in @(@('CENMAudit-v1.10.12.exe','1.10.12.0'),@('CENMScan-v1.1.50.exe','1.1.50.0'))){
+foreach($entry in @(@('CENMAudit-v1.10.13.exe','1.10.13.0'),@('CENMScan-v1.1.50.exe','1.1.50.0'))){
     $binary=Join-Path $root ('dist/'+$entry[0])
     $assembly=[Reflection.Assembly]::LoadFile($binary)
     if($assembly.GetName().Version.ToString() -ne $entry[1]){throw 'Incorrect assembly version'}

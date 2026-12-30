@@ -31,7 +31,7 @@ Audit cho chọn **một trình duyệt ký**: Chrome, Brave, Edge, Firefox ho�
 
 **Chrome được giữ làm mặc định cho năm 2020**, chia theo tháng và bật **Tiếp tục lượt đang dở**. Lịch sử các năm khác và năm 2024 hoàn tất được giữ nguyên. Mỗi trình duyệt đã có hai lượt đo hợp lệ (12 TC mới), tổng 60 TC: Chrome 5,91 tệp/phút, Opera 5,78, Edge 5,66, Firefox 5,53, Brave 5,10. Mẫu đo không dùng cùng tệp để ký lại và không phải cam kết tốc độ lâu dài.
 
-Trình duyệt chạy Headless; theo dõi trạng thái ngay trong Audit. Xem [hướng dẫn](../dist/HUONG-DAN-CENM-1.10.12.txt), [số đo và giới hạn](../release/BROWSER-COMPARISON-20261213.md) và [xác nhận bản đang chạy](../release/VALIDATION-v1.10.12.md).
+Trình duyệt chạy Headless; theo dõi trạng thái ngay trong Audit. Xem [hướng dẫn](../dist/HUONG-DAN-CENM-1.10.13.txt), [số đo và giới hạn](../release/BROWSER-COMPARISON-20261213.md) và [xác nhận bản đang chạy](../release/VALIDATION-v1.10.13.md).
 
 LỊCH SỬ VÀ TIẾN ĐỘ
 Mở Lịch sử ký. Mặc định là Tất cả lịch sử và tiến độ, không còn chỉ mở một CSV hoặc ẩn các hồ sơ đã ký. Dữ liệu gồm báo cáo trong CENMAudit/BaoCao và các lượt đang dở/đã hoàn tất trong CENMAudit/progress.

@@ -14,6 +14,7 @@
     [switch]$SessionHost,
     [ValidateRange(1,12)][int]$FirstMonth = 1,
     [ValidateRange(1,12)][int]$LastMonth = 12,
+    [string]$ExactDate,
     [switch]$ControlChromeWindow
 )
 $ErrorActionPreference = 'Stop'
@@ -28,6 +29,11 @@ if(-not $SignOnly -and -not $SignWithToken -and -not $SessionHost){throw 'Đã b
 if($SignWithToken){$SignOnly=$true}
 if ($SignOnly) { $SignWithToken = $true }
 $options = @{ FromYear = $FromYear; ToYear = $ToYear; ReportPath = $report; SignWithToken = [bool]$SignWithToken; SignOnly = [bool]$SignOnly }
+if($ExactDate){
+ $day=ConvertTo-CenmAuditExactDate $ExactDate
+ if($day.Year -ne $FromYear -or $day.Year -ne $ToYear -or $ResumeQueuePath -or $ReadRetrySelectionFromStdin -or $ImportLegacy -or $SessionHost -or $ParallelSigning){throw 'Invalid exact-day scope; no browser opened.'}
+ $FirstMonth=$LastMonth=$day.Month;$options.ExactDate=$ExactDate
+}
 if($Resume){$options.Resume=$true}
 if($ImportLegacy){$options.ImportLegacy=$true}
 if($SessionHost){$options.SessionHost=$true}

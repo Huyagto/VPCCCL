@@ -1,6 +1,6 @@
 ﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-$assembly=[Reflection.Assembly]::LoadFile((Join-Path $root 'dist/CENMAudit-v1.10.12.exe'))
+$assembly=[Reflection.Assembly]::LoadFile((Join-Path $root 'dist/CENMAudit-v1.10.13.exe'))
 $type=$assembly.GetType('AuditLauncher',$true)
 $instance=[Runtime.Serialization.FormatterServices]::GetUninitializedObject($type)
 $method=$type.GetMethod('RunMultiBrowserQueue',[Reflection.BindingFlags]'Instance,NonPublic')
@@ -23,6 +23,8 @@ foreach($name in @('fromYear','toYear','sessionCount')){$control=[Windows.Forms.
 $type.GetField('sign',$flags).SetValue($instance,[Windows.Forms.RadioButton]::new())
 $type.GetField('resumeProgress',$flags).SetValue($instance,[Windows.Forms.CheckBox]::new())
 $type.GetField('multiBrowser',$flags).SetValue($instance,[Windows.Forms.CheckBox]::new())
+$type.GetField('singleDay',$flags).SetValue($instance,[Windows.Forms.CheckBox]::new())
+$type.GetField('signingDate',$flags).SetValue($instance,[Windows.Forms.DateTimePicker]::new())
 $choice=[Windows.Forms.ComboBox]::new();$choice.Items.AddRange([object[]]@('Chrome','Brave','Edge','Firefox','Opera'));$type.GetField('singleBrowser',$flags).SetValue($instance,$choice)
 $null=$type.GetMethod('LoadRunSettings',$flags).Invoke($instance,@())
 if($type.GetField('multiBrowser',$flags).GetValue($instance).Checked){throw 'Legacy settings re-enabled shared sessions'}

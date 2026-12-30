@@ -353,6 +353,13 @@ function Write-CenmAuditRecord {
     $Writer.WriteLine($csv[1])
 }
 
+function ConvertTo-CenmAuditExactDate {
+    param([string]$Value)
+    $day=[datetime]::MinValue
+    if(-not [datetime]::TryParseExact($Value,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$day)){throw 'Ngày ký không hợp lệ; yêu cầu định dạng yyyy-MM-dd.'}
+    return $day
+}
+
 function Get-CenmAuditResult {
     param([int]$Year,[string]$Period,[int]$Page,$Row)
     $date = [datetime]::MinValue
@@ -661,10 +668,19 @@ function Invoke-CenmAuditDossier {
 function Invoke-CenmAudit {
     param([string]$SessionId, [int]$FromYear, [int]$ToYear, [string]$ReportPath, [string]$DownloadDirectory,
         [switch]$SignWithToken,[Security.SecureString]$TokenPin,[object[]]$RetryDossiers,[string]$CheckCachePath,[switch]$SignOnly,
-        [int]$FirstMonth=1,[int]$LastMonth=12,[switch]$Resume,[switch]$ImportLegacy)
+        [int]$FirstMonth=1,[int]$LastMonth=12,[switch]$Resume,[switch]$ImportLegacy,[string]$ExactDate)
     . (Join-Path $PSScriptRoot 'cenm_audit_resume.ps1')
     if(-not $SignOnly -and -not $SignWithToken){throw 'Đã bỏ đối chiếu PDF. Chọn -SignOnly để ký Token TC.'}
     $SignOnly=$true
+    $day=$null;$dayLabel=''
+    if($ExactDate){
+        $day=ConvertTo-CenmAuditExactDate $ExactDate
+        if($FromYear -ne $day.Year -or $ToYear -ne $day.Year -or $RetryDossiers -or $ImportLegacy){throw 'Ký trong ngày không được kết hợp phạm vi năm khác, hàng đợi lịch sử hoặc nhập tiến độ cũ.'}
+        $FirstMonth=$LastMonth=$day.Month;$dayLabel=$day.ToString('dd/MM/yyyy',[Globalization.CultureInfo]::InvariantCulture)
+        if($Resume -and [IO.File]::Exists($ReportPath)){
+            if(@(Get-CenmAuditLatestRows $ReportPath|Where-Object {$_.DossierDate -cne $dayLabel}).Count){throw 'CENM_DATE_SCOPE_MISMATCH: Báo cáo chứa hồ sơ ngoài ngày đã chọn; chưa ký.'}
+        }
+    }
     $cache = Open-CenmAuditCheckCache $CheckCachePath
     if($Resume -and $ImportLegacy -and $SignOnly -and $FromYear -eq $ToYear){Import-CenmAuditLegacyResume $ReportPath $CheckCachePath $FromYear $FirstMonth $LastMonth}
     $existing=$Resume -and [IO.File]::Exists($ReportPath) -and (Get-Item -LiteralPath $ReportPath).Length -gt 0
@@ -674,7 +690,7 @@ function Invoke-CenmAudit {
         $writer = [IO.StreamWriter]::new($stream, [Text.UTF8Encoding]::new($true))
         $writer.AutoFlush = $true
         if(-not $existing){$writer.WriteLine('"Year","Period","Page","DossierId","DossierNumber","NotaryNumber","UploadStatus","ContentStatus","SignatureStatus","AttachmentNames","AttachmentChecks","Error","DossierDate"')}
-        Write-CenmAuditProgress EVENT "Phạm vi $FromYear–$ToYear | Báo cáo: $ReportPath"
+        Write-CenmAuditProgress EVENT "Phạm vi $(if($day){$dayLabel}else{"$FromYear–$ToYear"}) | Báo cáo: $ReportPath"
         $seen = [Collections.Generic.HashSet[string]]::new()
         $retryByPeriod = @{}
         foreach ($target in $RetryDossiers) {
@@ -705,7 +721,9 @@ function Invoke-CenmAudit {
             Write-CenmAuditProgress EVENT "Tiếp tục với $($seen.Count) hồ sơ đã lưu; không mở lại các hồ sơ này."
         }
         $resumeScope="$FromYear|$ToYear|$FirstMonth|$LastMonth|$([bool]$SignOnly)"
+        if($day){$resumeScope+='|day:'+$ExactDate}
         $savedResume=if($Resume){Read-CenmStatusSnapshot ($ReportPath+'.progress')}
+        if($day -and $savedResume -and $savedResume.Scope -cne $resumeScope){throw 'CENM_DATE_SCOPE_MISMATCH: Tiến độ không khớp ngày đã chọn; chưa ký.'}
         $script:CenmAuditUnresolved=@{}
         if($Resume -and $existing){foreach($old in Get-CenmAuditLatestRows $ReportPath){if(-not (Test-CenmAuditRowComplete $old)){
             $detail=@{Id=$old.DossierId;Year=[int]$old.Year;Period=$old.Period;Page=[int]$old.Page;Total=0;Rows=''}
@@ -735,6 +753,7 @@ function Invoke-CenmAudit {
                     else { @{ DateFrom = "01/$period"; DateTo = ('{0:D2}/{1}' -f [datetime]::DaysInMonth($year,[int]$period.Substring(0,2)),$period) } }
                 $rangeLabel = if ($period -eq "$year" -and ($startMonth -ne 1 -or $endMonth -ne 12)) { "$($position.DateFrom)–$($position.DateTo)" }
                     elseif ($period -eq "$year") { "Năm $year" } else { "Tháng $period" }
+                if($day){$position=@{DateFrom=$dayLabel;DateTo=$dayLabel};$rangeLabel="Ngày $dayLabel"}
                 $periodProgress = @{ Count = $(if($targets){@($targets.Keys|Where-Object {$seen.Contains([string]$_)}).Count}else{0}) }
                 $checkpoint = @{ Page = 1; Total = 0; Rows = ''; Period=$period }
                 if($savedResume -and $savedResume.Scope -eq $resumeScope -and $savedResume.Period -eq $period){$checkpoint=@{Page=[int]$savedResume.Page;Total=[int]$savedResume.Total;Rows=[string]$savedResume.Rows;Period=$period}}
@@ -781,6 +800,7 @@ function Invoke-CenmAudit {
                             if ($showMeter) { Write-CenmAuditProgress METER "$($page-1)|$pageCount|$($seen.Count)|$($totals.SignedFiles)|$($totals.AlreadySigned)|$($totals.FailedFiles)|$($totals.NO_FILE)" }
                             foreach ($row in $state.rows) {
                                 Assert-CenmNotCancelled
+                                if($day -and (Get-CenmAuditResult -Year $year -Period $period -Page $page -Row $row).DossierDate -cne $dayLabel){throw 'CENM_DATE_SCOPE_MISMATCH: CENM trả hồ sơ ngoài ngày đã chọn hoặc thiếu ngày; chưa gửi ký hồ sơ này.'}
                                 if($env:CENM_LANE_PAUSE_FILE){Wait-CenmLanePause}
                                 if ($seen.Contains([string]$row.id)) { continue }
                                 if ($targets -and -not $targets.ContainsKey([string]$row.id)) { continue }
@@ -843,7 +863,7 @@ function Invoke-CenmAudit {
                     } else { (($periodError -split '[\r\n]')[0]) }
                     Write-CenmAuditProgress INCOMPLETE "$rangeLabel | $nextStep"
                     Write-CenmAuditProgress ERROR "$rangeLabel | Chi tiết: $($result.Error)"
-                    if ((Test-CenmAuditTokenPermissionNotice $periodError) -or (Test-CenmAuditTokenUnavailableNotice $periodError)) { throw }
+                    if ((Test-CenmAuditTokenPermissionNotice $periodError) -or (Test-CenmAuditTokenUnavailableNotice $periodError) -or $periodError -match 'CENM_DATE_SCOPE_MISMATCH') { throw }
                 }
                 foreach ($target in $targets.Values) {
                     if ($seen.Contains([string]$target.DossierId)) { continue }
