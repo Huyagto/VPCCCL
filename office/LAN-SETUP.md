@@ -1,5 +1,9 @@
 # Kho dữ liệu Office dùng chung qua LAN
 
+Từ 1.3.0, EXE và MSI đều mở màn hình chọn nơi lưu khi khởi chạy lần đầu. Không cần chọn đường dẫn trước khi build app. Chọn **Máy này giữ kho chung nhiều máy** trên máy giữ dữ liệu để chuẩn bị và khởi chạy dịch vụ, hoặc **Kết nối kho chung** trên các máy khác và chọn tệp `office-connection.json`. Có thể mở lại từ **Trợ giúp → Nơi lưu dữ liệu**. MSI chọn nơi cài chương trình; nơi lưu dữ liệu được chọn riêng trong app.
+
+Quản trị có màn hình **Tài khoản và máy đã sử dụng**: đăng nhập/đăng xuất và thao tác ghi với tài khoản, tên máy được client gửi, IP do server quan sát và thời gian server. Lịch sử PDF cũng ghi máy thực hiện. Không coi tên máy là bằng chứng phần cứng hoặc danh tính Windows đã xác thực.
+
 Office 1.2.0 dùng một dịch vụ HTTPS để nhiều máy cùng truy cập database SQLite trên **ổ đĩa cục bộ của máy giữ kho**. Dữ liệu đặt cạnh EXE, nhưng máy khách không mở SQLite trực tiếp qua ổ mạng. Tài khoản, quyền, PDF, phiên bản, thùng rác và lịch sử được kiểm tra trên máy dữ liệu. Không có tính năng tự chuyển sang kho riêng khi mất mạng.
 
 ## Chuẩn bị trên máy giữ thư mục chung

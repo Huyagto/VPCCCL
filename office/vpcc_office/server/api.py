@@ -43,6 +43,10 @@ class OfficeAPI:
             office.db.execute("CREATE TABLE IF NOT EXISTS lan_sessions (digest TEXT PRIMARY KEY,user_id INTEGER REFERENCES users(id),expires REAL NOT NULL)")
             office.db.execute("CREATE TABLE IF NOT EXISTS lan_requests (id TEXT PRIMARY KEY,actor INTEGER,hash TEXT,result TEXT)")
             office.db.execute("CREATE TABLE IF NOT EXISTS lan_lease (id INTEGER PRIMARY KEY CHECK(id=1),owner INTEGER,secret TEXT,machine TEXT,started REAL)")
+            office.db.execute("CREATE TABLE IF NOT EXISTS lan_audit (id INTEGER PRIMARY KEY,actor INTEGER REFERENCES users(id),machine TEXT NOT NULL,peer TEXT NOT NULL,action TEXT NOT NULL,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+            columns = {row[1] for row in office.db.execute("PRAGMA table_info(lan_sessions)")}
+            if "machine" not in columns: office.db.execute("ALTER TABLE lan_sessions ADD COLUMN machine TEXT NOT NULL DEFAULT ''")
+            if "peer" not in columns: office.db.execute("ALTER TABLE lan_sessions ADD COLUMN peer TEXT NOT NULL DEFAULT ''")
 
     def open(self):
         return Office(self.root, connection_factory=ServerConnection, reconcile=False)
@@ -69,6 +73,9 @@ class OfficeAPI:
         return content
 
     def operation(self, o, op, a):
+        if op == "usage_history":
+            o.require(ROLES[0])
+            return [dict(row) for row in o.db.execute("SELECT a.*,u.name AS actor_name FROM lan_audit a LEFT JOIN users u ON u.id=a.actor ORDER BY a.id DESC LIMIT 500")]
         if op == "me":
             user = o.require()
             return {key: user[key] for key in ("id", "name", "role", "disabled")}
@@ -150,14 +157,19 @@ class OfficeAPI:
                 token = secrets.token_urlsafe(32)
                 with o.db:
                     o.db.execute("DELETE FROM lan_sessions WHERE expires<?", (now,))
-                    o.db.execute("INSERT INTO lan_sessions VALUES(?,?,?)", (hashlib.sha256(token.encode()).hexdigest(), o.current_id, now+8*3600))
+                    machine = str(body.get("machine", ""))[:100].replace('\n', ' ').replace('\r', ' ')
+                    o.db.execute("INSERT INTO lan_sessions(digest,user_id,expires,machine,peer) VALUES(?,?,?,?,?)", (hashlib.sha256(token.encode()).hexdigest(), o.current_id, now+8*3600, machine, peer))
+                    o.db.execute("INSERT INTO lan_audit(actor,machine,peer,action) VALUES(?,?,?,'login')", (o.current_id,machine,peer))
                 return {"token": token, "user": self.operation(o, "me", {})}
             digest = hashlib.sha256(token.encode()).hexdigest()
-            session = o.db.execute("SELECT user_id FROM lan_sessions WHERE digest=? AND expires>?", (digest, time.time())).fetchone()
+            session = o.db.execute("SELECT user_id,machine,peer FROM lan_sessions WHERE digest=? AND expires>?", (digest, time.time())).fetchone()
             if not session: raise PermissionError("Phiên kho chung hết hạn. Đăng nhập lại.")
             o.current_id = session[0]; o.require()
+            o.catalog.client_context = {"machine": session["machine"], "peer": peer}
             if route == "/v1/logout":
-                with o.db: o.db.execute("DELETE FROM lan_sessions WHERE digest=?", (digest,))
+                with o.db:
+                    o.db.execute("DELETE FROM lan_sessions WHERE digest=?", (digest,))
+                    o.db.execute("INSERT INTO lan_audit(actor,machine,peer,action) VALUES(?,?,?,'logout')", (o.current_id,session['machine'],peer))
                 return True
             if route != "/v1/call": raise ValueError("Địa chỉ dịch vụ không hợp lệ.")
             op, args = body.get("operation"), body.get("args", {})
@@ -173,6 +185,7 @@ class OfficeAPI:
             o.db.execute("BEGIN IMMEDIATE")
             try:
                 result = self.operation(o, op, args)
+                o.db.execute("INSERT INTO lan_audit(actor,machine,peer,action) VALUES(?,?,?,?)", (o.current_id,session['machine'],peer,op))
                 o.db.execute("INSERT INTO lan_requests VALUES(?,?,?,?)", (identity, o.current_id, digest, json.dumps(result)))
                 o.db.commit(); return result
             except Exception:

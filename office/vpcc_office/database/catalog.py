@@ -1,6 +1,7 @@
 """Document metadata, version relationships and compact operation history."""
 import hashlib
 import json
+import socket
 from pathlib import Path
 from uuid import uuid4
 
@@ -32,6 +33,7 @@ class Catalog:
         return digest.hexdigest(), info.st_size, info.st_mtime_ns, count
 
     def event(self, action, document_id=None, details=None):
+        details = {**(details or {}), **getattr(self, "client_context", {"machine": socket.gethostname()})}
         self.db.execute("INSERT INTO events(actor_id,document_id,action,details_json) VALUES(?,?,?,?)",
                         (self.actor(), document_id, action, json.dumps(details or {}, ensure_ascii=False)))
 

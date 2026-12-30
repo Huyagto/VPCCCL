@@ -93,7 +93,7 @@ class SharedOffice:
 
     def login(self, name, password):
         if self.token: self.logout()
-        try: result = self.request("/v1/login", {"name": name, "password": password})
+        try: result = self.request("/v1/login", {"name": name, "password": password, "machine": socket.gethostname()})
         except PermissionError: return False
         self.token, self._user = result["token"], result["user"]
         self.current_id = self._user["id"]
@@ -102,6 +102,7 @@ class SharedOffice:
         return True
 
     def users(self): return self.call("users")
+    def usage_history(self): return self.call("usage_history")
     def add_user(self, name, password, role): return self.call("add_user", name=name, password=password, role=role)
     def toggle_user(self, user_id): return self.call("toggle_user", user_id=user_id)
     def preference(self, key, default=None): return self.call("preference", key=key, default=default)

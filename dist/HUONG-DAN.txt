@@ -1,8 +1,16 @@
-VPCC OFFICE 1.2.0 — HƯỚNG DẪN SỬ DỤNG
+VPCC OFFICE 1.3.0 — HƯỚNG DẪN SỬ DỤNG
 
 KHỞI CHẠY
-Mở VPCCOffice-v1.2.0.exe trên Windows 64-bit. Không cần cài Python.
+Mở VPCCOffice-v1.3.0.exe trên Windows 64-bit hoặc cài bằng MSI. Không cần cài Python.
 Giải nén gói tải về vào thư mục có quyền ghi trước khi sử dụng.
+MSI cho chọn nơi cài app. Khi mở Office lần đầu, chọn nơi lưu dữ liệu:
+- Tiếp tục kho cũ; lưu cạnh app để mang theo thư mục; hoặc thư mục do bạn chọn.
+- Kết nối kho chung; hoặc thiết lập máy hiện tại giữ kho chung nhiều máy.
+Đổi lựa chọn ở Trợ giúp > Nơi lưu dữ liệu. App đóng phiên cũ an toàn trước khi đổi.
+Kho cũ không bị xóa khi sao chép. Khi chuyển máy ở chế độ portable, mang cả thư mục app và VPCCOffice-data.
+Gỡ MSI chỉ gỡ app, không xóa database/PDF của bạn. Không cài đè hay ghi đè thư mục dữ liệu bằng tay.
+Quản trị kho chung xem Trợ giúp > Tài khoản và máy đã sử dụng: tài khoản, tên máy, IP và thời điểm.
+Tên máy do app cung cấp; IP được máy giữ dữ liệu ghi nhận, không phải định danh phần cứng đã chứng thực.
 
 ĐĂNG NHẬP
 Trực tuyến: tài khoản CENM hợp lệ, có mạng và Google Chrome.

@@ -59,10 +59,14 @@ def main():
     if not manifest.get("shared_store_check", {}).get("success"):
         raise RuntimeError("LAN database check did not pass")
     assets = [ROOT / "dist" / f"VPCCOffice-{VERSION}-win64.zip", exe,
-              ROOT / "dist" / f"VPCCOffice-v{VERSION}.exe.SHA256.txt", manifest_path]
+              ROOT / "dist" / f"VPCCOffice-v{VERSION}.exe.SHA256.txt", manifest_path,
+              ROOT / "dist" / f"VPCCOffice-{VERSION}-win64.msi", ROOT / "dist" / f"VPCCOffice-{VERSION}-win64.msi.SHA256.txt"]
     body = ("## VPCC Office " + VERSION + "\n\n"
         "Bản Windows 64-bit chạy độc lập, không cần cài Python. Tải ZIP và mở EXE bên trong.\n\n"
         "- Quản lý PDF, phiên bản, lịch sử, tài khoản và phân quyền bằng SQLite.\n"
+        "- Có EXE portable và MSI chọn thư mục cài đặt; chọn nơi lưu dữ liệu khi mở app lần đầu.\n"
+        "- Giữ dữ liệu cạnh app, tại thư mục tự chọn hoặc kho chung LAN; đổi nơi lưu trong Trợ giúp.\n"
+        "- Lịch sử kho chung ghi tài khoản, tên máy được gửi, IP do server quan sát và thời gian.\n"
         "- Sửa trên bản nháp; hoàn tác/làm lại, xem trang lớn, lưu thành phiên bản mới.\n"
         "- In/xem trước, xuất PDF, tra cứu CENM theo ngày và mở tệp đính kèm.\n"
         "- Scan/upload và ký số theo ngày hoặc khoảng ngày ngay trong các thẻ Office.\n"

@@ -45,3 +45,11 @@ Không ký hay upload hồ sơ thật để kiểm thử bản tích hợp. Quy�
 Kiểm tra bằng dịch vụ HTTPS thật trên loopback với CA riêng và nhiều client: đăng nhập, PDF/phiên bản/tùy chọn/thùng rác/lịch sử chung; lưu hai bản nháp đồng thời; mất phản hồi Save và thử lại sau khởi động client không tạo trùng; giữ bản nháp khi mất mạng; máy khách không tạo SQLite làm kho chính; chặn quyền xem/ghi, thu hồi tài khoản và cách ly PDF CENM theo người dùng. Có kiểm tra Qt đọc/sửa/lưu qua facade kho chung. Khóa CENM còn sau khi khởi tạo lại API, chỉ chủ phiên giải phóng sau khi dừng.
 
 Chuẩn bị dữ liệu thử giữ nguyên tài khoản, hash PDF và nguồn; sao chép signing-journal và bỏ qua credentials. Chứng thư không thuộc CA văn phòng bị từ chối. EXE được tự kiểm tra riêng cho PDF/SQLite, mô-đun native và hai client HTTPS. Chưa triển khai vào ổ chung thực tế vì đang chờ người dùng cung cấp đường dẫn thay cho Z:. Chưa kiểm chứng SMB, firewall, máy giữ kho hoặc hồ sơ/Token thật trên mạng văn phòng.
+
+## Chọn nơi lưu, MSI và theo dõi máy 1.3.0
+
+58 kiểm thử đạt, bao gồm màn hình thiết lập chọn thư mục qua worker, bản sao portable giữ tài khoản/nguồn, từ chối kho đã mất marker thay vì tự tạo kho trống, và nhật ký LAN ghi tài khoản/tên máy do client gửi/IP server quan sát. Không ghi PIN/mật khẩu vào lịch sử. Chọn lại nơi lưu đóng phiên hiện tại trước khi khởi động thiết lập mới.
+
+MSI WiX có lựa chọn thư mục cài, EXE cố định tên trong thư mục cài, shortcut và shortcut mở lại thiết lập. Database/PDF không thuộc thành phần MSI, nên gỡ app không gỡ dữ liệu. Đã kiểm tra administrative extraction bằng msiexec (exit 0), hash EXE giải nén và tự kiểm tra PDF/SQLite/HTTPS của EXE đó (exit 0). Chưa coi administrative extraction là kiểm chứng đầy đủ cài/gỡ trên máy khác.
+
+Người dùng đã chọn lại ổ Z. Bản app và snapshot dữ liệu được chuẩn bị tại Z:\VPCCOffice; cần chạy kích hoạt trên PC-SCAN để database mở trên ổ cục bộ máy giữ share. Không có quyền quản trị từ xa/WinRM nên chưa tự khởi chạy dịch vụ ở PC-SCAN; không tuyên bố đồng bộ live đã hoạt động chỉ từ bản sao trên SMB. Dữ liệu gốc và nhật ký ký được giữ nguyên.

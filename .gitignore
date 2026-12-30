@@ -40,3 +40,7 @@ VPCCOffice-cenm/
 .office-prepare-*/
 office-connection.json
 office-connection.tmp
+office-storage.json
+/dist/*.msi
+/dist/*.msi.SHA256.txt
+/dist/*.wixpdb

@@ -214,6 +214,25 @@ class Window(QMainWindow):
         help_menu = self.menuBar().addMenu("Trợ giúp")
         help_menu.addAction("Hướng dẫn sử dụng", self.show_help).setShortcut(QKeySequence("F1"))
         help_menu.addAction("Giới thiệu VPCC Office", self.show_about)
+        help_menu.addAction("Nơi lưu dữ liệu…", self.change_storage)
+        if getattr(office, "shared", False) and user["role"] == ROLES[0]:
+            help_menu.addAction("Tài khoản và máy đã sử dụng", self.usage_history)
+
+    def change_storage(self):
+        self.storage_change_requested = True
+        if not self.close():
+            self.storage_change_requested = False
+
+    def usage_history(self):
+        dialog = QDialog(self); dialog.setWindowTitle("Lịch sử sử dụng theo tài khoản và máy")
+        dialog.resize(940, 540); layout = QVBoxLayout(dialog)
+        note = QLabel("Tên máy do app gửi; địa chỉ IP do máy dữ liệu ghi nhận. Hiển thị 500 thao tác gần nhất.")
+        note.setWordWrap(True); layout.addWidget(note)
+        entries = QListWidget(); layout.addWidget(entries)
+        for row in self.office.usage_history():
+            entries.addItem(f"{row['created_at']} UTC • {row['actor_name'] or 'Hệ thống'} • {row['machine']} • {row['peer']} • {row['action']}")
+        close = QPushButton("Đóng"); close.clicked.connect(dialog.accept); layout.addWidget(close)
+        dialog.exec()
 
     def show_help(self):
         from .help_dialog import show_help
@@ -277,7 +296,9 @@ class Window(QMainWindow):
                   "edit_delete": "Xóa trang", "edit_rotate": "Xoay trang", "edit_extract": "Trích trang",
                   "edit_merge": "Ghép PDF", "edit_reorder": "Đổi thứ tự trang"}
         for event in self.office.document_history(path):
-            items.addItem(f"{event['created_at']} UTC • {event['actor'] or 'Hệ thống'} • {labels.get(event['action'], event['action'])}")
+            import json
+            machine = json.loads(event['details_json']).get('machine', '')
+            items.addItem(f"{event['created_at']} UTC • {event['actor'] or 'Hệ thống'} • {machine} • {labels.get(event['action'], event['action'])}")
         layout.addWidget(items)
         close = QPushButton("Đóng")
         close.clicked.connect(dialog.accept)

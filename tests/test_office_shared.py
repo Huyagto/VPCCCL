@@ -176,6 +176,15 @@ class SharedTests(unittest.TestCase):
         client = SharedOffice(self.root / "wrong-tls-client", {**self.settings, "ca_pem": ca})
         with self.assertRaises(ConnectionError): client.login("admin", "fixture-password")
 
+    def test_usage_history_records_user_machine_and_server_observed_address(self):
+        client = self.client()
+        client.set_preference('audit-fixture', True)
+        rows = client.usage_history()
+        row = next(r for r in rows if r['action'] == 'set_preference')
+        self.assertEqual(row['actor_name'], 'admin')
+        self.assertTrue(row['machine'])
+        self.assertEqual(row['peer'], '127.0.0.1')
+
     def test_cenm_pdf_is_isolated_by_account_on_server(self):
         a, b = self.client(), self.client("other")
         import base64

@@ -25,7 +25,26 @@ def main():
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
     app.setQuitOnLastWindowClosed(False)
-    data = data_directory()
+    from .services.storage import StorageSettings, ensure_host
+    from .ui.storage_setup import StorageSetup, run_storage_task
+    manager = StorageSettings()
+    try:
+        settings = manager.load()
+    except (OSError, ValueError) as exc:
+        QMessageBox.warning(None, APP_NAME, f"Không đọc được cấu hình kho. Hãy chọn lại nơi lưu:\n{exc}")
+        settings = None
+    if settings is None or "--storage-setup" in sys.argv:
+        setup = StorageSetup(manager, settings)
+        if setup.exec() != QDialog.DialogCode.Accepted: return 0
+        settings = setup.selection
+    try:
+        resolved = manager.resolve(settings)
+        if resolved["mode"] == "host":
+            run_storage_task(lambda: ensure_host(resolved, manager.profile))
+    except Exception as exc:
+        QMessageBox.critical(None, APP_NAME, f"Không mở được kho đã chọn:\n{exc}")
+        return 1
+    data = resolved["root"]
     try:
         data.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -38,28 +57,40 @@ def main():
         return 0
     office = None
     try:
-        connection = ROOT / "office-connection.json"
-        if connection.is_file():
+        if resolved["connection"]:
             from .services.shared import SharedOffice
-            settings = json.loads(connection.read_text(encoding="utf-8-sig"))
-            settings["folder"] = str(connection.parent)
-            office = SharedOffice(data, settings)
+            office = SharedOffice(data, resolved["connection"])
         else:
             office = Office(data)
+            if resolved["mode"] in {"portable", "folder"}:
+                office.cenm_shared_root = data / "cenm"
         start_daily_cleanup(ROOT, data)
         while True:
             login = Login(office)
             if login.exec() != QDialog.DialogCode.Accepted:
                 break
             window = Window(office)
+            change_storage = []
             # A local event loop lets closing the workspace return to the login dialog.
             from PySide6.QtCore import QEventLoop
             loop = QEventLoop()
             window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             window.destroyed.connect(loop.quit)
             window.show()
+            # Capture the user's storage request before Qt deletes the window.
+            def capture_storage():
+                change_storage.append(getattr(window, "storage_change_requested", False))
+            window.destroyed.connect(capture_storage)
             loop.exec()
             office.logout()
+            if any(change_storage):
+                office.close(); office = None
+                lock.unlock()
+                import subprocess
+                args = [sys.executable]
+                if not getattr(sys, "frozen", False): args.append(str(ROOT / "office/main.py"))
+                subprocess.Popen([*args, "--storage-setup"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                break
     except Exception as exc:
         QMessageBox.critical(None, APP_NAME, f"Không thể mở hoặc tiếp tục ứng dụng:\n{exc}")
         return 1
