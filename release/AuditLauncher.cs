@@ -16,8 +16,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("CENMAudit")]
 [assembly: AssemblyProduct("CENMAudit")]
 [assembly: AssemblyDescription("Ký Token TC hồ sơ công chứng trên CENM")]
-[assembly: AssemblyVersion("1.10.13.0")]
-[assembly: AssemblyFileVersion("1.10.13.0")]
+[assembly: AssemblyVersion("1.10.14.0")]
+[assembly: AssemblyFileVersion("1.10.14.0")]
 
 internal sealed partial class AuditLauncher : Form
 {
@@ -241,9 +241,9 @@ internal sealed partial class AuditLauncher : Form
         scopeTitle.Margin = new Padding(0, 4, 18, 0);
         years.Controls.AddRange(new Control[] {
             scopeTitle,
-            new Label { Text = "Từ năm", AutoSize = true, Margin = new Padding(0, 6, 8, 0) }, fromYear,
-            new Label { Text = "Đến năm", AutoSize = true, Margin = new Padding(12, 6, 8, 0) }, toYear,
-            new Label { Text = "Phần ký", AutoSize = true, Margin = new Padding(12, 6, 8, 0) }, sessionCount
+            new Label { Text = "Từ ngày", AutoSize = true, Margin = new Padding(0, 6, 8, 0) }, fromDate,
+            dateRange,
+            new Label { Text = "Đến ngày", AutoSize = true, Margin = new Padding(12, 6, 8, 0) }, toDate
         });
         scope.Controls.Add(years, 0, 0);
 
@@ -503,7 +503,7 @@ internal sealed partial class AuditLauncher : Form
                 throw new ArgumentException("PIN USB Token phải nằm trên một dòng.");
             if (signFiles && pin.Length > 0 && PinPermissions.YtsBlocksPinInput())
                 throw new ArgumentException("YTS.Plugin vẫn chạy quyền Administrator. Thoát hẳn YTS ở khay hệ thống, mở lại YTS.Plugin bình thường rồi bấm Bắt đầu ký. Audit giữ quyền thường.");
-            if (retry == null && selection == null && !singleDay.Checked && fromYear.Value > toYear.Value) throw new ArgumentException("Từ năm phải nhỏ hơn hoặc bằng Đến năm.");
+            if (retry == null && selection == null && dateRange.Checked && fromDate.Value.Date>toDate.Value.Date) throw new ArgumentException("Từ ngày phải nhỏ hơn hoặc bằng Đến ngày.");
             string destination = retryReport ?? reportPath.Text;
             if (String.IsNullOrWhiteSpace(destination)) throw new ArgumentException("Hãy chọn nơi lưu báo cáo.");
             output = Path.GetFullPath(destination.Trim());
@@ -527,16 +527,20 @@ internal sealed partial class AuditLauncher : Form
         cancelFile = Path.Combine(appData, "cancel-" + Guid.NewGuid().ToString("N"));
         retryRequestFile=cancelFile+".retry";
         pinRequestFile = cancelFile + ".pin-request";
-        string exactDateForRun=retry==null&&selection==null&&singleDay.Checked?signingDate.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture):null;
-        int firstYear = exactDateForRun!=null?signingDate.Value.Year:retry != null ? retry.FirstYear : selection == null ? (int)fromYear.Value : selection.Min(row => row.Year);
+        bool customDateScope=retry==null&&selection==null;
+        DateTime scopeEnd=dateRange.Checked?toDate.Value.Date:fromDate.Value.Date;
+        string exactDateForRun=customDateScope&&fromDate.Value.Date==scopeEnd?fromDate.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture):null;
+        string fromDateForRun=customDateScope&&exactDateForRun==null?fromDate.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture):null;
+        string toDateForRun=fromDateForRun!=null?scopeEnd.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture):null;
+        int firstYear = customDateScope?fromDate.Value.Year:retry != null ? retry.FirstYear : selection.Min(row => row.Year);
         int lastYear = retry != null ? retry.LastYear : selection == null ? (int)toYear.Value : selection.Max(row => row.Year);
         int sessions = retry == null && signFiles && selection == null ? (int)sessionCount.Value : 1;
-        if(exactDateForRun!=null){lastYear=firstYear;sessions=1;}
+        if(customDateScope){lastYear=scopeEnd.Year;sessions=1;}
         string signingScope = retry != null ? "các tệp đính kèm trong kỳ " + retry.Range : selection == null
             ? String.Format("các tệp đính kèm trong khoảng {0}–{1}", firstYear, lastYear)
             : String.Format("các tệp đính kèm của {0} hồ sơ đã chọn", selection.Length);
         if(multiBrowser.Checked&&retry==null&&selection==null)signingScope=String.Join("; ",browserPlan.Where(l=>l.Enabled&&l.Role=="Ký TC").Select(l=>l.Label+String.Format(" (tháng {0}–{1})",l.FirstMonth,l.LastMonth)));
-        if(exactDateForRun!=null)signingScope="hồ sơ trong ngày "+signingDate.Value.ToString("dd/MM/yyyy",System.Globalization.CultureInfo.InvariantCulture);
+        if(customDateScope)signingScope=exactDateForRun!=null?"hồ sơ trong ngày "+fromDate.Value.ToString("dd/MM/yyyy",System.Globalization.CultureInfo.InvariantCulture):"hồ sơ từ "+fromDate.Value.ToString("dd/MM/yyyy",System.Globalization.CultureInfo.InvariantCulture)+" đến "+scopeEnd.ToString("dd/MM/yyyy",System.Globalization.CultureInfo.InvariantCulture);
         if (signFiles && !confirmed && MessageBox.Show(this,
             "Ký Token (TC) trên CENM cho " + signingScope + "?\r\n\r\n" +
             "Lượt này ký Token TC cho tệp chưa ký và xác nhận kết quả đã lưu trên CENM.\r\n" +
@@ -616,10 +620,10 @@ internal sealed partial class AuditLauncher : Form
                     ytsPinHash, null, sessionProgress, retry.FirstMonth, retry.LastMonth, true));
                 ShowSigningSessionProgress(retry, File.Exists(cancelFile) ? "STOPPED" : exitCode == 0 ? "DONE" : "FAILED");
             }
-            else if (multiBrowser.Checked && selection==null && exactDateForRun==null)
+            else if (multiBrowser.Checked && selection==null && !customDateScope)
                 exitCode = await RunMultiBrowserQueue(firstYear,lastYear,output,account,secret,pin,ytsPinHash);
             else if (sessions == 1)
-                exitCode = await Task.Run(() => RunWorker(appData, firstYear, lastYear, output, account, secret, signFiles, pin, ytsPinHash, selection, progress, exactDate:exactDateForRun));
+                exitCode = await Task.Run(() => RunWorker(appData, firstYear, lastYear, output, account, secret, signFiles, pin, ytsPinHash, selection, progress, exactDate:exactDateForRun,dateFrom:fromDateForRun,dateTo:toDateForRun));
             else
                 exitCode = await RunSigningQueue(firstYear, lastYear, sessions, output, account, secret, pin, ytsPinHash);
             status.Text = File.Exists(cancelFile) ? "Đã dừng kiểm tra." :
@@ -894,11 +898,12 @@ internal sealed partial class AuditLauncher : Form
         string pin, string ytsPinHash, AuditHistoryRow[] selection, IProgress<string> progress,
         int firstMonth = 1, int lastMonth = 12, bool sessionProgress = false,bool persistentPart=false,string queuePath=null,bool sessionHost=false,
         string multiManifest=null,string browserKind="Chrome",string multiSource=null,string sharedLease=null,
-        string laneId=null,bool headless=false,bool sourcePrimary=false,string lanePause=null,ConfiguredReaders configuredReaders=null,string exactDate=null)
+        string laneId=null,bool headless=false,bool sourcePrimary=false,string lanePause=null,ConfiguredReaders configuredReaders=null,string exactDate=null,string dateFrom=null,string dateTo=null)
     {
         if(exactDate!=null){DateTime day=DateTime.ParseExact(exactDate,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);firstMonth=lastMonth=day.Month;if(firstYear!=day.Year||lastYear!=day.Year||selection!=null||queuePath!=null||sessionHost)throw new InvalidOperationException("Phạm vi ký trong ngày không hợp lệ.");}
-        string workerReport=exactDate!=null?AuditResumeStore.DayPart(appData,account,exactDate,resumeCurrentRun):selection==null&&!persistentPart?AuditResumeStore.Part(appData,account,signFiles,firstYear,lastYear,firstMonth,lastMonth,resumeCurrentRun):output;
-        if(!sessionHost && queuePath==null && selection==null && resumeCurrentRun && AuditResumeStore.Completed(workerReport,progress,exactDate)){
+        if(dateFrom!=null||dateTo!=null){DateTime first=DateTime.ParseExact(dateFrom,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),last=DateTime.ParseExact(dateTo,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);if(exactDate!=null||first>last||firstYear!=first.Year||lastYear!=last.Year||selection!=null||queuePath!=null||sessionHost)throw new InvalidOperationException("Khoảng ngày ký không hợp lệ.");firstMonth=first.Month;lastMonth=last.Month;}
+        string workerReport=exactDate!=null?AuditResumeStore.DayPart(appData,account,exactDate,resumeCurrentRun):dateFrom!=null?AuditResumeStore.RangePart(appData,account,dateFrom,dateTo,resumeCurrentRun):selection==null&&!persistentPart?AuditResumeStore.Part(appData,account,signFiles,firstYear,lastYear,firstMonth,lastMonth,resumeCurrentRun):output;
+        if(!sessionHost && queuePath==null && selection==null && resumeCurrentRun && AuditResumeStore.Completed(workerReport,progress,exactDate,dateFrom,dateTo)){
             if(!String.Equals(workerReport,output,StringComparison.OrdinalIgnoreCase))File.Copy(workerReport,output);
             return 0;
         }
@@ -925,8 +930,9 @@ internal sealed partial class AuditLauncher : Form
                 Arguments = "-NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File \"" + Path.Combine(workerRoot, "CENMAudit.ps1") +
                     "\" -FromYear " + firstYear + " -ToYear " + lastYear + " -ReportPath \"" + workerReport + "\" -ReadCredentialFromStdin" +
                     " -ControlChromeWindow" +
-                    (selection==null?" -Resume"+(resumeCurrentRun&&exactDate==null?" -ImportLegacy":""):"")+(queuePath!=null?" -ResumeQueuePath \""+queuePath+"\"":"")+
+                    (selection==null?" -Resume"+(resumeCurrentRun&&exactDate==null&&dateFrom==null?" -ImportLegacy":""):"")+(queuePath!=null?" -ResumeQueuePath \""+queuePath+"\"":"")+
                     (exactDate!=null?" -ExactDate "+exactDate:"")+
+                    (dateFrom!=null?" -FromDate "+dateFrom+" -ToDate "+dateTo:"")+
                     (sessionHost?" -SessionHost":"")+
                     (signFiles ? " -SignOnly" : "") + (selection != null ? " -ReadRetrySelectionFromStdin" : "") +
                     (firstMonth != 1 || lastMonth != 12 ? " -FirstMonth " + firstMonth + " -LastMonth " + lastMonth : ""),

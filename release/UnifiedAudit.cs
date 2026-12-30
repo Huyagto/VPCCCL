@@ -8,16 +8,17 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 internal sealed partial class AuditLauncher {
  readonly CheckBox resumeProgress=new CheckBox{Text="Tiếp tục lượt đang dở",Checked=true,AutoSize=true};
- readonly CheckBox singleDay=new CheckBox{Text="Ký trong ngày",AutoSize=true,AccessibleName="Ký trong ngày"};
- readonly DateTimePicker signingDate=new DateTimePicker{Format=DateTimePickerFormat.Custom,CustomFormat="dd/MM/yyyy",Width=125,MinDate=new DateTime(1900,1,1),AccessibleName="Ngày hồ sơ cần ký"};
+ readonly CheckBox dateRange=new CheckBox{Text="Ký theo khoảng ngày",AutoSize=true,AccessibleName="Ký theo khoảng ngày"};
+ readonly DateTimePicker fromDate=new DateTimePicker{Format=DateTimePickerFormat.Custom,CustomFormat="dd/MM/yyyy",Width=125,MinDate=new DateTime(1900,1,1),AccessibleName="Từ ngày"};
+ readonly DateTimePicker toDate=new DateTimePicker{Format=DateTimePickerFormat.Custom,CustomFormat="dd/MM/yyyy",Width=125,MinDate=new DateTime(1900,1,1),AccessibleName="Đến ngày"};
  bool resumeCurrentRun;
  readonly ProgressBar[] readerBars={new ProgressBar{Dock=DockStyle.Fill,Height=16},new ProgressBar{Dock=DockStyle.Fill,Height=16}};
  readonly Label[] readerStates={new Label{Dock=DockStyle.Fill,AutoSize=true,Text="Chờ lượt Audit"},new Label{Dock=DockStyle.Fill,AutoSize=true,Text="Chờ lượt Audit"}};
  readonly Label readerBenefit=new Label{AutoSize=true,Text="Một trình duyệt ký lần lượt; tiến độ và lịch sử được giữ tự động.",ForeColor=Color.FromArgb(29,78,216)};
  int readAheadUsed;
  void BuildUnifiedTabs(){
-  runActions.Controls.Add(singleDay);runActions.Controls.Add(signingDate);runActions.Controls.Add(resumeProgress);
-  singleDay.CheckedChanged+=delegate{UpdateDateMode();};
+  runActions.Controls.Add(resumeProgress);
+  dateRange.CheckedChanged+=delegate{UpdateDateMode();};
   BuildMultiBrowserControls();LoadRunSettings();UpdateDateMode();
   resumeProgress.CheckedChanged+=delegate{if(!running)status.Text=resumeProgress.Checked?"Sẽ tiếp tục các kỳ/hồ sơ đã lưu của tài khoản này.":"Sẽ bắt đầu lượt mới; báo cáo và tiến độ cũ vẫn được giữ.";};
   Control statusBar=resultsCard.GetControlFromPosition(0,1);resultsCard.Controls.Remove(statusBar);
@@ -36,7 +37,7 @@ internal sealed partial class AuditLauncher {
   Text="CENM Audit v"+System.Reflection.Assembly.GetExecutingAssembly().GetName().Version.ToString(3)+" · Ký TC một trình duyệt";
   MinimumSize=new Size(1000,730);Width=Math.Max(Width,1180);
  }
- void UpdateDateMode(){signingDate.Enabled=singleDay.Checked&&!running;fromYear.Enabled=toYear.Enabled=sessionCount.Enabled=!singleDay.Checked&&!running;singleDay.Enabled=!running;}
+ void UpdateDateMode(){fromDate.Enabled=dateRange.Enabled=!running;toDate.Enabled=dateRange.Checked&&!running;fromYear.Enabled=toYear.Enabled=sessionCount.Enabled=false;}
  void ResetReaders(bool enabled){
   if(multiBrowser.Checked){readerBenefit.Text="Mỗi tiến trình có năm/phạm vi/nhiệm vụ riêng. Bấm Cấu hình tiến trình để thay đổi.";BuildLaneViews(browserPlan);return;}
   for(int i=0;i<2;i++)readerNames[i].Text="Đọc trước "+(i+1);
@@ -69,15 +70,23 @@ internal sealed partial class AuditLauncher {
    int first=Convert.ToInt32(values["FirstYear"]),last=Convert.ToInt32(values["LastYear"]),parts=Convert.ToInt32(values["Sections"]);
    if(first<1900||last>9999||first>last||parts<1||parts>12)continue;
    string browser=values.ContainsKey("Browser")?Convert.ToString(values["Browser"]):"Chrome";if(!singleBrowser.Items.Contains(browser))browser="Chrome";singleBrowser.SelectedItem=browser;standaloneBrowser=browser;
-   DateTime savedDate=DateTime.Today;bool savedSingle=values.ContainsKey("SingleDay")&&Convert.ToBoolean(values["SingleDay"]);
-   if(savedSingle&&(!values.ContainsKey("ExactDate")||!DateTime.TryParseExact(Convert.ToString(values["ExactDate"]),"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out savedDate)||savedDate<signingDate.MinDate||savedDate>signingDate.MaxDate))continue;
-   fromYear.Value=first;toYear.Value=last;sessionCount.Value=parts;sign.Checked=true;resumeProgress.Checked=Convert.ToBoolean(values["Resume"]);multiBrowser.Checked=false;signingDate.Value=savedDate;singleDay.Checked=savedSingle;UpdateDateMode();return;
+   DateTime startDate,endDate;bool savedRange;
+   if(values.ContainsKey("StartDate")){
+    if(!DateTime.TryParseExact(Convert.ToString(values["StartDate"]),"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out startDate)||!values.ContainsKey("EndDate")||!DateTime.TryParseExact(Convert.ToString(values["EndDate"]),"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out endDate))continue;
+    savedRange=values.ContainsKey("DateRange")&&Convert.ToBoolean(values["DateRange"]);
+   }else if(values.ContainsKey("SingleDay")&&Convert.ToBoolean(values["SingleDay"])){
+    if(!values.ContainsKey("ExactDate")||!DateTime.TryParseExact(Convert.ToString(values["ExactDate"]),"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out startDate))continue;
+    endDate=startDate;savedRange=false;
+   }else{if(last>9998)continue;startDate=new DateTime(first,1,1);endDate=new DateTime(last,12,31);savedRange=true;}
+   if(startDate<fromDate.MinDate||endDate>toDate.MaxDate||startDate>endDate)continue;
+   fromYear.Value=first;toYear.Value=last;sessionCount.Value=parts;sign.Checked=true;resumeProgress.Checked=Convert.ToBoolean(values["Resume"]);multiBrowser.Checked=false;fromDate.Value=startDate;toDate.Value=endDate;dateRange.Checked=savedRange;UpdateDateMode();return;
   }catch{}
  }
  void SaveRunSettings(){try{
   string directory=Path.Combine(appData,"preferences");Directory.CreateDirectory(directory);
   string path=Path.Combine(directory,"settings-"+DateTime.UtcNow.ToString("yyyyMMddHHmmssfffffff")+"-"+Guid.NewGuid().ToString("N")+".json");
-  File.WriteAllText(path,new JavaScriptSerializer().Serialize(new {FirstYear=singleDay.Checked?signingDate.Value.Year:(int)fromYear.Value,LastYear=singleDay.Checked?signingDate.Value.Year:(int)toYear.Value,Sections=(int)sessionCount.Value,SignOnly=sign.Checked,Resume=resumeProgress.Checked,MultiBrowser=false,Browser=standaloneBrowser,SingleDay=singleDay.Checked,ExactDate=signingDate.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture)}),new UTF8Encoding(true));
+  DateTime end=dateRange.Checked?toDate.Value.Date:fromDate.Value.Date;
+  File.WriteAllText(path,new JavaScriptSerializer().Serialize(new {FirstYear=fromDate.Value.Year,LastYear=end.Year,Sections=(int)sessionCount.Value,SignOnly=sign.Checked,Resume=resumeProgress.Checked,MultiBrowser=false,Browser=standaloneBrowser,DateRange=dateRange.Checked,StartDate=fromDate.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),EndDate=end.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),SingleDay=!dateRange.Checked,ExactDate=fromDate.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture)}),new UTF8Encoding(true));
   foreach(string old in Directory.GetFiles(directory,"settings-*.json").OrderByDescending(p=>p).Skip(3))try{File.Delete(old);}catch(IOException){}
  }catch(Exception error){AppendLog("Chưa lưu được lựa chọn lượt chạy: "+error.Message);}}
 }

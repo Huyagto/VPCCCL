@@ -15,6 +15,8 @@
     [ValidateRange(1,12)][int]$FirstMonth = 1,
     [ValidateRange(1,12)][int]$LastMonth = 12,
     [string]$ExactDate,
+    [string]$FromDate,
+    [string]$ToDate,
     [switch]$ControlChromeWindow
 )
 $ErrorActionPreference = 'Stop'
@@ -33,6 +35,11 @@ if($ExactDate){
  $day=ConvertTo-CenmAuditExactDate $ExactDate
  if($day.Year -ne $FromYear -or $day.Year -ne $ToYear -or $ResumeQueuePath -or $ReadRetrySelectionFromStdin -or $ImportLegacy -or $SessionHost -or $ParallelSigning){throw 'Invalid exact-day scope; no browser opened.'}
  $FirstMonth=$LastMonth=$day.Month;$options.ExactDate=$ExactDate
+}
+if($FromDate -or $ToDate){
+ $startDate=ConvertTo-CenmAuditExactDate $FromDate;$endDate=ConvertTo-CenmAuditExactDate $ToDate
+ if($ExactDate -or $startDate -gt $endDate -or $startDate.Year -ne $FromYear -or $endDate.Year -ne $ToYear -or $ResumeQueuePath -or $ReadRetrySelectionFromStdin -or $ImportLegacy -or $SessionHost -or $ParallelSigning){throw 'Invalid signing date range; no browser opened.'}
+ $FirstMonth=$startDate.Month;$LastMonth=$endDate.Month;$options.FromDate=$FromDate;$options.ToDate=$ToDate
 }
 if($Resume){$options.Resume=$true}
 if($ImportLegacy){$options.ImportLegacy=$true}

@@ -360,6 +360,12 @@ function ConvertTo-CenmAuditExactDate {
     return $day
 }
 
+function Test-CenmAuditDateWithinRange {
+    param([string]$Value,[datetime]$Start,[datetime]$End)
+    $valueDate=[datetime]::MinValue
+    return [datetime]::TryParseExact($Value,[string[]]@('d/M/yyyy','yyyy-MM-dd'),[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$valueDate) -and $valueDate.Date -ge $Start.Date -and $valueDate.Date -le $End.Date
+}
+
 function Get-CenmAuditResult {
     param([int]$Year,[string]$Period,[int]$Page,$Row)
     $date = [datetime]::MinValue
@@ -668,11 +674,20 @@ function Invoke-CenmAuditDossier {
 function Invoke-CenmAudit {
     param([string]$SessionId, [int]$FromYear, [int]$ToYear, [string]$ReportPath, [string]$DownloadDirectory,
         [switch]$SignWithToken,[Security.SecureString]$TokenPin,[object[]]$RetryDossiers,[string]$CheckCachePath,[switch]$SignOnly,
-        [int]$FirstMonth=1,[int]$LastMonth=12,[switch]$Resume,[switch]$ImportLegacy,[string]$ExactDate)
+        [int]$FirstMonth=1,[int]$LastMonth=12,[switch]$Resume,[switch]$ImportLegacy,[string]$ExactDate,[string]$FromDate,[string]$ToDate)
     . (Join-Path $PSScriptRoot 'cenm_audit_resume.ps1')
     if(-not $SignOnly -and -not $SignWithToken){throw 'Đã bỏ đối chiếu PDF. Chọn -SignOnly để ký Token TC.'}
     $SignOnly=$true
     $day=$null;$dayLabel=''
+    $rangeStart=$rangeEnd=$null
+    if($FromDate -or $ToDate){
+        $rangeStart=ConvertTo-CenmAuditExactDate $FromDate;$rangeEnd=ConvertTo-CenmAuditExactDate $ToDate
+        if($ExactDate -or $rangeStart -gt $rangeEnd -or $FromYear -ne $rangeStart.Year -or $ToYear -ne $rangeEnd.Year -or $RetryDossiers -or $ImportLegacy){throw 'Khoảng ngày ký không hợp lệ hoặc kết hợp với phạm vi khác.'}
+        $FirstMonth=$rangeStart.Month;$LastMonth=$rangeEnd.Month
+        if($Resume -and [IO.File]::Exists($ReportPath)){
+            if(@(Get-CenmAuditLatestRows $ReportPath|Where-Object {-not (Test-CenmAuditDateWithinRange $_.DossierDate $rangeStart $rangeEnd)}).Count){throw 'CENM_DATE_SCOPE_MISMATCH: Báo cáo chứa hồ sơ ngoài khoảng ngày đã chọn; chưa ký.'}
+        }
+    }
     if($ExactDate){
         $day=ConvertTo-CenmAuditExactDate $ExactDate
         if($FromYear -ne $day.Year -or $ToYear -ne $day.Year -or $RetryDossiers -or $ImportLegacy){throw 'Ký trong ngày không được kết hợp phạm vi năm khác, hàng đợi lịch sử hoặc nhập tiến độ cũ.'}
@@ -690,7 +705,7 @@ function Invoke-CenmAudit {
         $writer = [IO.StreamWriter]::new($stream, [Text.UTF8Encoding]::new($true))
         $writer.AutoFlush = $true
         if(-not $existing){$writer.WriteLine('"Year","Period","Page","DossierId","DossierNumber","NotaryNumber","UploadStatus","ContentStatus","SignatureStatus","AttachmentNames","AttachmentChecks","Error","DossierDate"')}
-        Write-CenmAuditProgress EVENT "Phạm vi $(if($day){$dayLabel}else{"$FromYear–$ToYear"}) | Báo cáo: $ReportPath"
+        Write-CenmAuditProgress EVENT "Phạm vi $(if($day){$dayLabel}elseif($rangeStart){$rangeStart.ToString('dd/MM/yyyy')+'–'+$rangeEnd.ToString('dd/MM/yyyy')}else{"$FromYear–$ToYear"}) | Báo cáo: $ReportPath"
         $seen = [Collections.Generic.HashSet[string]]::new()
         $retryByPeriod = @{}
         foreach ($target in $RetryDossiers) {
@@ -722,8 +737,9 @@ function Invoke-CenmAudit {
         }
         $resumeScope="$FromYear|$ToYear|$FirstMonth|$LastMonth|$([bool]$SignOnly)"
         if($day){$resumeScope+='|day:'+$ExactDate}
+        if($rangeStart){$resumeScope+='|range:'+$FromDate+':'+$ToDate}
         $savedResume=if($Resume){Read-CenmStatusSnapshot ($ReportPath+'.progress')}
-        if($day -and $savedResume -and $savedResume.Scope -cne $resumeScope){throw 'CENM_DATE_SCOPE_MISMATCH: Tiến độ không khớp ngày đã chọn; chưa ký.'}
+        if(($day -or $rangeStart) -and $savedResume -and $savedResume.Scope -cne $resumeScope){throw 'CENM_DATE_SCOPE_MISMATCH: Tiến độ không khớp ngày đã chọn; chưa ký.'}
         $script:CenmAuditUnresolved=@{}
         if($Resume -and $existing){foreach($old in Get-CenmAuditLatestRows $ReportPath){if(-not (Test-CenmAuditRowComplete $old)){
             $detail=@{Id=$old.DossierId;Year=[int]$old.Year;Period=$old.Period;Page=[int]$old.Page;Total=0;Rows=''}
@@ -754,6 +770,12 @@ function Invoke-CenmAudit {
                 $rangeLabel = if ($period -eq "$year" -and ($startMonth -ne 1 -or $endMonth -ne 12)) { "$($position.DateFrom)–$($position.DateTo)" }
                     elseif ($period -eq "$year") { "Năm $year" } else { "Tháng $period" }
                 if($day){$position=@{DateFrom=$dayLabel;DateTo=$dayLabel};$rangeLabel="Ngày $dayLabel"}
+                if($rangeStart){
+                    $segmentStart=[datetime]::new($year,$startMonth,1);$segmentEnd=[datetime]::new($year,$endMonth,[datetime]::DaysInMonth($year,$endMonth))
+                    if($segmentStart -lt $rangeStart){$segmentStart=$rangeStart};if($segmentEnd -gt $rangeEnd){$segmentEnd=$rangeEnd}
+                    $position=@{DateFrom=$segmentStart.ToString('dd/MM/yyyy',[Globalization.CultureInfo]::InvariantCulture);DateTo=$segmentEnd.ToString('dd/MM/yyyy',[Globalization.CultureInfo]::InvariantCulture)}
+                    $rangeLabel="$($position.DateFrom)–$($position.DateTo)"
+                }
                 $periodProgress = @{ Count = $(if($targets){@($targets.Keys|Where-Object {$seen.Contains([string]$_)}).Count}else{0}) }
                 $checkpoint = @{ Page = 1; Total = 0; Rows = ''; Period=$period }
                 if($savedResume -and $savedResume.Scope -eq $resumeScope -and $savedResume.Period -eq $period){$checkpoint=@{Page=[int]$savedResume.Page;Total=[int]$savedResume.Total;Rows=[string]$savedResume.Rows;Period=$period}}
@@ -801,6 +823,7 @@ function Invoke-CenmAudit {
                             foreach ($row in $state.rows) {
                                 Assert-CenmNotCancelled
                                 if($day -and (Get-CenmAuditResult -Year $year -Period $period -Page $page -Row $row).DossierDate -cne $dayLabel){throw 'CENM_DATE_SCOPE_MISMATCH: CENM trả hồ sơ ngoài ngày đã chọn hoặc thiếu ngày; chưa gửi ký hồ sơ này.'}
+                                if($rangeStart -and -not (Test-CenmAuditDateWithinRange ([string]$row.date) $segmentStart $segmentEnd)){throw 'CENM_DATE_SCOPE_MISMATCH: Hồ sơ ngoài khoảng ngày đã chọn hoặc thiếu ngày; chưa gửi ký hồ sơ này.'}
                                 if($env:CENM_LANE_PAUSE_FILE){Wait-CenmLanePause}
                                 if ($seen.Contains([string]$row.id)) { continue }
                                 if ($targets -and -not $targets.ContainsKey([string]$row.id)) { continue }

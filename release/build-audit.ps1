@@ -9,7 +9,7 @@ $build = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'driver-build.txt') 
 $driver = Join-Path $root ".cenm-driver/$build/chromedriver-win64/chromedriver.exe"
 $dist = Join-Path $root 'dist'
 $null = New-Item -ItemType Directory -Path $dist -Force
-$outputName = 'CENMAudit-v1.10.13.exe'
+$outputName = 'CENMAudit-v1.10.14.exe'
 $output = Join-Path $dist $outputName
 $arguments = @('/nologo','/define:CENM_UNIFIED','/main:AuditLauncher', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001',
     '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', '/reference:System.Security.dll',

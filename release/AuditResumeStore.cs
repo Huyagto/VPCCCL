@@ -19,15 +19,22 @@ internal static class AuditResumeStore {
   string directory=Path.Combine(root,"progress",AccountKey(account),"sign","day",value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture));Directory.CreateDirectory(directory);
   return (resume?Directory.GetFiles(directory,"*.csv").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault():null)??Path.Combine(directory,DateTime.UtcNow.ToString("yyyyMMddHHmmssfffffff")+"-"+Guid.NewGuid().ToString("N")+".csv");
  }
+ internal static string RangePart(string root,string account,string start,string end,bool resume){
+  DateTime first=DateTime.ParseExact(start,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),last=DateTime.ParseExact(end,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+  if(first>last)throw new ArgumentException("Invalid signing date range");
+  string directory=Path.Combine(root,"progress",AccountKey(account),"sign","range",start+"--"+end);Directory.CreateDirectory(directory);
+  return (resume?Directory.GetFiles(directory,"*.csv").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault():null)??Path.Combine(directory,DateTime.UtcNow.ToString("yyyyMMddHHmmssfffffff")+"-"+Guid.NewGuid().ToString("N")+".csv");
+ }
  internal static Dictionary<string,object> Latest(string report){
   string directory=Path.GetDirectoryName(report);if(!Directory.Exists(directory))return null;
   foreach(string path in Directory.GetFiles(directory,Path.GetFileName(report)+".progress.s*.json").OrderByDescending(p=>p)){
    try{var state=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(File.ReadAllText(path,Encoding.UTF8));if(state!=null&&state.ContainsKey("State"))return state;}catch{}
   }return null;
  }
- internal static bool Completed(string report,IProgress<string> progress,string exactDate=null){
+ internal static bool Completed(string report,IProgress<string> progress,string exactDate=null,string dateFrom=null,string dateTo=null){
   var state=Latest(report);if(state==null||!File.Exists(report)||Convert.ToString(state["State"])!="completed"||!AuditCompletion.IsVerified(report,state))return false;
   if(exactDate!=null&&(!state.ContainsKey("Scope")||!Convert.ToString(state["Scope"]).EndsWith("|day:"+exactDate,StringComparison.Ordinal)))return false;
+  if(dateFrom!=null&&(!state.ContainsKey("Scope")||!Convert.ToString(state["Scope"]).EndsWith("|range:"+dateFrom+":"+dateTo,StringComparison.Ordinal)))return false;
   var totals=state.ContainsKey("Totals")?state["Totals"] as Dictionary<string,object>:null;
   if(totals!=null&&Number(totals,"AlreadySigned")==0&&Number(totals,"SignedFiles")==0&&Convert.ToInt32(state["Count"])>Number(totals,"NO_FILE")){
    try{var counts=ReadSignatureCounts(report);totals["AlreadySigned"]=counts[0];totals["SignedFiles"]=counts[1];}catch{}

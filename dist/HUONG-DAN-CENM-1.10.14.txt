@@ -1,0 +1,19 @@
+CENM Audit 1.10.14 — Chọn đầy đủ ngày/tháng/năm
+
+Hai ô Từ năm/Đến năm đã được thay bằng bộ chọn Từ ngày/Đến ngày ở dòng Thiết lập kiểm tra.
+
+Ký một ngày:
+- Không tích Ký theo khoảng ngày.
+- Chọn ngày/tháng/năm ở Từ ngày. Ô Đến ngày sẽ bị khóa.
+
+Ký nhiều ngày, nhiều tháng hoặc nhiều năm:
+- Tích Ký theo khoảng ngày.
+- Chọn Từ ngày và Đến ngày, định dạng dd/MM/yyyy.
+- Ví dụ ký toàn bộ năm 2025–2026: 01/01/2025 đến 31/12/2026.
+- Ví dụ ký một phần hai năm: 20/12/2025 đến 10/01/2026.
+
+Bấm Bắt đầu ký, kiểm tra đúng ngày hoặc khoảng ngày trong hộp xác nhận rồi đồng ý.
+Ngày bắt đầu và ngày kết thúc đều được tính. Từ ngày không được lớn hơn Đến ngày.
+Ứng dụng đọc đầy đủ các trang, chỉ xử lý hồ sơ trong khoảng đó và lưu tiến độ riêng.
+Chữ ký đã có, nguồn PDF thiếu/rỗng và các kiểm tra Token/journal vẫn giữ nguyên.
+Không tự khởi chạy ký khi chỉ mở ứng dụng.
