@@ -3,7 +3,8 @@ Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 $root=Split-Path $PSScriptRoot -Parent
 $test=Join-Path $PSScriptRoot ('results/exact-day-ui-'+[guid]::NewGuid().ToString('N'));$null=[IO.Directory]::CreateDirectory($test)
 $env:CENM_AUDIT_DATA_DIR=$test
-$assembly=[Reflection.Assembly]::LoadFile((Join-Path $root 'dist/CENMAudit-v1.10.14.exe'))
+$modulePath=if($env:VPCC_TEST_MODULE_PATH){$env:VPCC_TEST_MODULE_PATH}else{Join-Path $root 'release/.build-temp/office-cenm/OfficeCenm.dll'}
+$assembly=[Reflection.Assembly]::LoadFile([IO.Path]::GetFullPath($modulePath))
 $flags=[Reflection.BindingFlags]'Instance,Static,Public,NonPublic'
 $type=$assembly.GetType('AuditLauncher');$form=[Activator]::CreateInstance($type,$true)
 function Assert($condition,$message){if(-not $condition){throw $message}}

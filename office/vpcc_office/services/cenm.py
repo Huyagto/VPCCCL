@@ -4,7 +4,6 @@ import os
 from io import BytesIO
 import re
 import secrets
-import subprocess
 from ..config import ROLES
 from ..integrations.cenm import matches_dossier
 
@@ -106,27 +105,28 @@ class CenmService:
         return [{"id":row["attachment_id"],"name":row["filename"],"type":"PDF", "cached_path":self.root/row["relative_path"]}
                 for row in rows if (self.root/row["relative_path"]).is_file()]
 
-    def launch_cenm(self, root, prefix):
+    def launch_cenm(self, root, prefix, parent_handle=None):
         self.require(*ROLES[:2])
-        pattern = re.compile(re.escape(prefix) + r"(\d+)\.(\d+)\.(\d+)\.exe$")
-        candidates = [(tuple(map(int, m.groups())), p) for folder in (Path(root)/"dist", Path(root)/"tools", Path(root))
-                      for p in folder.glob(prefix+"*.exe") if (m := pattern.fullmatch(p.name))]
-        if not candidates:
-            raise FileNotFoundError("Chưa có công cụ CENM. Đặt công cụ Scan/Ký số trong thư mục tools cạnh ứng dụng rồi mở lại.")
+        from ..integrations.modules import CenmModules
+        modes = {"CENMScan-v": "scan", "CENMAudit-v": "audit"}
+        if prefix not in modes or not parent_handle:
+            raise ValueError("Hãy mở Scan/Ký số trong thẻ VPCC Office.")
+        if not getattr(self, "cenm_modules", None):
+            self.cenm_modules = CenmModules(self.root, root)
         if self.cenm_session:
             self.cenm_session.close()
             self.cenm_session = None
-        executable = max(candidates, key=lambda x: x[0])[1]
         with self.db:
             cursor = self.db.execute("INSERT INTO tool_runs(actor_id,tool,state) VALUES(?,?,'starting')",
                                      (self.current_id, prefix.removesuffix('-v')))
             run_id = cursor.lastrowid
         try:
-            process = subprocess.Popen([str(executable)], cwd=str(root))
-        except OSError:
+            process = self.cenm_modules.launch(modes[prefix], parent_handle)
+        except Exception:
             with self.db:
                 self.db.execute("UPDATE tool_runs SET state='failed' WHERE id=?", (run_id,))
             raise
         with self.db:
             self.db.execute("UPDATE tool_runs SET state='launched',process_id=? WHERE id=?", (process.pid, run_id))
-            self.catalog.event("cenm_launched", details={"run_id": run_id, "tool": executable.name})
+            self.catalog.event("cenm_launched", details={"run_id": run_id, "tool": modes[prefix], "host": "office"})
+        return process

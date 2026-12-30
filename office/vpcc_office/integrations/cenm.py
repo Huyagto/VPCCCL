@@ -51,6 +51,17 @@ def matches_dossier(row, query):
 def active_legacy_tools():
     if os.name != "nt":
         return []
+    import ctypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenMutexW.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_wchar_p]
+    kernel.OpenMutexW.restype = ctypes.c_void_p
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel.OpenMutexW(0x00100000, False, "Local\\VPCCOffice.Cenm.Session")
+    if handle:
+        kernel.CloseHandle(handle)
+        return ["VPCC Office / CENM"]
+    if ctypes.get_last_error() not in (0, 2):
+        raise CenmError("Không kiểm tra được phiên CENM trong Office.")
     result = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True,
                             creationflags=subprocess.CREATE_NO_WINDOW, timeout=10)
     if result.returncode:
@@ -328,10 +339,15 @@ class CenmSession:
             if path.stat().st_size > 100*1024**2:
                 raise CenmError("PDF vượt 100 MB; chưa tải vào bộ nhớ.")
             result = path.read_bytes()
-            try:
-                path.unlink()
-            except OSError:
-                pass
+            # Chrome may keep its Windows file handle briefly after renaming the PDF.
+            # Retry that exact temporary file; never sweep other downloads or originals.
+            for _ in range(30):
+                try:
+                    path.unlink(missing_ok=True)
+                    break
+                except OSError:
+                    if self.canceled.wait(.1):
+                        raise CenmCanceled("Đã hủy tra cứu CENM.")
             if not result.lstrip().startswith(b"%PDF-"):
                 raise CenmError("Tệp CENM trả về không phải PDF hợp lệ.")
             return result

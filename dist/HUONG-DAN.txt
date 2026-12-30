@@ -1,46 +1,49 @@
-CENM Scan v1.1.50 - Windows 64-bit
+VPCC OFFICE 1.1.0 — HƯỚNG DẪN SỬ DỤNG
 
-1. Mở CENMScan-v1.1.50.exe, nhập tài khoản và mật khẩu.
-2. Chọn nhiều thùng bằng tên thư mục đầy đủ. Thùng cùng số khác năm có thể nằm chung thư mục scan.
-3. Bấm Bắt đầu hoặc Bắt đầu đã chọn. Các thùng chạy lần lượt theo một phiên tài khoản.
-4. Chọn thư mục ngày bằng nút Đổi thư mục theo dõi để quét tất cả nhóm bên trong. Thùng mới tự xếp hàng sau khi PDF ổn định khoảng 10 giây.
-5. Kiểm tra thùng còn sót đối chiếu lịch sử và hàng đợi để tìm các thùng chưa chọn/chưa chạy.
-6. Thùng hoàn thành tự rời hàng chờ và giữ trong Lịch sử thùng. Thùng lỗi được ghi lại rồi chuyển sang thùng kế tiếp.
-7. Tích thùng lỗi/đã hủy rồi bấm Bỏ thùng đã chọn để dọn danh sách. Muốn bỏ thùng đang chờ/chạy, hủy và đợi kết thúc trước.
-8. Khi lỗi đường truyền, app nhận diện cảnh báo, reload, đăng nhập lại và khôi phục ngày/trang/hồ sơ đang xử lý.
-9. Nếu thiếu hồ sơ, dò từng ngày theo +1, -1, +2, -2 quanh khoảng ngày của thùng; đủ PDF thì dừng.
-10. File đã lưu được kiểm tra trước khi gửi. Lượt xác minh tải lại hồ sơ và dữ liệu đính kèm; không tự gửi lại PDF trong bước này.
+KHỞI CHẠY
+Mở VPCCOffice-v1.1.0.exe trên Windows 64-bit. Không cần cài Python.
+Giải nén gói tải về vào thư mục có quyền ghi trước khi sử dụng.
 
-Lịch sử dùng chung tại CENMScan-backup\history cạnh thư mục dist, đọc các bản ghi có sẵn và tiếp tục lưu lượt chạy mới tại đây. Mở EXE trong dist để ứng dụng tìm CENMScan-backup ở thư mục cha; đường dẫn tự đi theo thư mục ứng dụng khi đổi ổ đĩa. Không tự dùng lịch sử trên ổ C.
+ĐĂNG NHẬP
+Trực tuyến: tài khoản CENM hợp lệ, có mạng và Google Chrome.
+Ngoại tuyến: tài khoản trên máy. Lần đầu có thể tạo quản trị với mật khẩu từ 6 ký tự.
+Đăng nhập ngoại tuyến không xác thực CENM.
 
-Bản này có sẵn ChromeDriver 158.0.8127. Driver cho nhánh Chrome khác được tải và lưu dùng chung một lần; nếu tải lỗi, thông báo ghi rõ bước và địa chỉ để kiểm tra kết nối.
+TÀI LIỆU PDF
+Nhập PDF, chọn tệp rồi dùng thẻ Chỉnh sửa. Kết quả hiện trên trang chính.
+Ctrl+Z: hoàn tác. Ctrl+Y: làm lại. F11: xem trang lớn. Ctrl+S: lưu bản mới.
+Tệp gốc được giữ nguyên. Lưu trước khi thoát hoặc tắt máy; bản nháp ở RAM không tự khôi phục sau sự cố.
+Chưa hỗ trợ sửa trực tiếp chữ có sẵn hoặc OCR.
 
-Văn bản dài tách thành _1, _2... được nhận diện cùng PDF gốc. Đã có phần tách nhưng chưa đủ dấu hiệu lưu: app báo kiểm tra, không upload lại. Các dòng trùng cũ cần xử lý riêng trên CENM.
+IN VÀ XUẤT
+In và xem trước dùng bản đang hiển thị. Lưu PDF gốc xuất bản đã lưu.
+Ẩn QR/chữ ký chỉ áp dụng cho xem/in. QR trong ảnh scan cần khoanh vùng.
+Xóa vùng tạo bản PDF ảnh mới; kiểm tra bản nháp trước khi lưu.
 
-Mỗi file được xác minh ngay trước khi tăng bộ đếm. Đủ tổng PDF là hoàn thành, không quét lại toàn bộ thùng. File chưa rõ kết quả được tải lại hồ sơ để kiểm tra; không gửi lại trong bước xác minh.
+TRA CỨU CENM
+Chọn ngày, lọc SCC/tên, chọn hồ sơ và tệp rồi mở PDF.
+Đóng Scan/Audit trước khi đăng nhập tra cứu để tránh tranh phiên.
+ChromeDriver được kèm trong EXE. Nếu Chrome đổi phiên bản lớn và không tương thích,
+cập nhật ứng dụng hoặc đặt driver phù hợp trong .cenm-driver/<version>/chromedriver-win64 cạnh EXE.
+SCAN / UPLOAD VÀ KÝ SỐ
+Các chức năng nằm trong thẻ Scan / Upload và Ký số CENM của Office, không cần EXE riêng.
+Bấm Mở phiên; đăng nhập trong thẻ tương ứng và sử dụng các chức năng/lịch sử hiện có.
+Ký một ngày: chọn Từ ngày. Ký nhiều ngày/tháng/năm: tích Ký theo khoảng ngày,
+chọn ngày bắt đầu và kết thúc (bao gồm cả hai mốc). Hồ sơ thiếu PDF được bỏ qua như trước.
+Chỉ một phiên CENM hoạt động mỗi lúc. Đóng phiên trước khi chuyển sang chức năng khác hoặc tra cứu.
+Đợi xử lý hoàn tất hoặc Dừng/Hủy an toàn trước khi đóng Office. Không tắt cưỡng bức khi đang ký.
+Cần Windows PowerShell 5.1, .NET Framework 4.8, Chrome và USB Token/phần mềm ký hợp lệ.
+Gói Office không chứa tài khoản, PIN, PDF hay lịch sử cá nhân.
 
-Kiểm tra thùng còn sót dựa trên tên thùng đầy đủ trong lịch sử hoàn thành và hàng đợi, kể cả khi thùng đã được copy sang thư mục khác.
+DỮ LIỆU VÀ SAO LƯU
+Tiếp tục dùng %LOCALAPPDATA%\VPCCOffice-Python-Demo để giữ tài khoản, PDF và lịch sử cũ.
+Sao lưu toàn bộ thư mục khi chuyển máy. Không xóa kho dữ liệu khi cập nhật EXE.
+Quản trị xem dung lượng và quản lý tài khoản trong ứng dụng.
+Khi chạy trong thư mục dự án cũ, giữ nguyên CENMAudit và CENMScan-backup cạnh thư mục dist.
+Trên máy mới, dữ liệu Scan/Ký nằm trong kho Office, thư mục con cenm.
+Các biến CENM_AUDIT_DATA_DIR, CENM_DATA_DIR, CENM_HISTORY_DIR vẫn được tôn trọng nếu đã cấu hình.
+Không xóa các thư mục lịch sử, báo cáo, signing-journal, tiến độ hoặc hồ sơ khi cập nhật.
 
-Nếu nhiều dòng hồ sơ cùng Số CC, app dùng chung PDF khớp số đó và kiểm tra riêng mỗi dòng; không dừng báo trùng số CC và không tăng bộ đếm quá tổng PDF.
-
-DI CHUYỂN SANG THƯ MỤC / MÁY KHÁC
-Scan v1.1.50 và Audit v1.9.0 lưu dữ liệu cạnh dist:
-- CENMScan-backup: lịch sử Scan, tài khoản đã mã hóa, cấu hình, hàng đợi, log, driver, bản mã chạy và temp.
-- CENMAudit: báo cáo, kết quả kiểm tra đã ghi nhớ, tài khoản/PIN đã mã hóa, trạng thái Token, log, driver, worker và temp.
-Đóng app rồi chép cả dist, CENMScan-backup và CENMAudit vào cùng thư mục cha mới. Mở EXE mới trong dist; app tự đi theo vị trí mới.
-Chrome, PowerShell và phần mềm Token dùng bản đã cài trên Windows. Dữ liệu do app tạo được lưu trong các thư mục bên trên.
-Tài khoản/PIN được Windows mã hóa. Khi đổi máy hoặc tài khoản Windows, nhập lại và chọn ghi nhớ; lịch sử và báo cáo vẫn mang theo được.
-DANH SÁCH DÀI
-- Lịch sử Scan và Audit chỉ tải 50 dòng ban đầu. Cuộn tới cuối hoặc bấm Xem thêm để tải tiếp; lọc chạy ở nền và vẫn tìm cả phần chưa tải.
-- Báo cáo Audit thêm 20 báo cáo mỗi lần. Tích chọn hồ sơ được giữ giữa các phần và bộ lọc. Chọn phần đã tải chỉ chọn các dòng đã có; Bỏ chọn xóa toàn bộ lựa chọn.
-- Nhấp đúp một hồ sơ Audit để xem đầy đủ tên tệp và lỗi dài.
-- Thùng còn sót Scan tải 50 thùng mỗi lần. Nhật ký phiên ký Audit hiện 100 dòng gần nhất, có nút 100 dòng trước và Mới nhất.
-BỎ QUA TỆP ĐÃ LƯU / HỒ SƠ ĐÃ KÝ
-- Scan v1.1.50: PDF đúng đã có trên CENM thì bỏ qua; không tự xóa hoặc ghi đè tệp cũ. Tệp có sẵn nhưng chưa xác minh được sẽ được báo để kiểm tra.
-- Lỗi Replace của lịch sử được xử lý bằng bản cập nhật riêng, không thay thế file cũ. Giữ nguyên toàn bộ thư mục history khi sao lưu/di chuyển.
-- Audit v1.9.0: Chỉ ký Token đọc dấu TC của các tệp cùng lúc; tệp đã ký không bị chọn/ký lại. Khi tiếp tục lượt đang dở, hồ sơ đã xác nhận đầy đủ được bỏ qua. Lượt kiểm tra mới đọc trạng thái hiện tại; bộ nhớ cũ không tự thay thế việc kiểm tra tệp.
-- Dừng và đóng bản ứng dụng cũ trước khi mở EXE mới để dùng các thay đổi này.
-Scan 1.1.50: sửa lỗi Cannot create a file when that file already exists khi cập nhật trạng thái trên ổ chia sẻ. Mở bản mới rồi chọn chạy lại thùng lỗi; file đã lưu đúng trên CENM sẽ được bỏ qua.
-
-
-Audit 1.8.2 gộp hai Chrome đọc trước và một Chrome ký trong cùng cửa sổ, dùng chung nút Chạy/Dừng và tiến độ. Không chạy Parallel riêng. Xem HUONG-DAN-CENM-1.8.2.txt.
+TRỢ GIÚP
+F1 mở hướng dẫn trong ứng dụng. Mục Trợ giúp có thông tin phiên bản.
+Kết nối CENM phụ thuộc máy chủ, tài khoản và Chrome. In giấy cần kiểm tra theo máy in thực tế.

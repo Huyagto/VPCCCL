@@ -1,5 +1,5 @@
 from pathlib import Path
-from PySide6.QtCore import Qt, QBuffer, QIODevice
+from PySide6.QtCore import Qt, QBuffer, QIODevice, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtPrintSupport import QPrinter, QPrintDialog, QPrintPreviewDialog, QAbstractPrintDialog
 from PySide6.QtPdf import QPdfDocument
@@ -23,6 +23,8 @@ from .edit_dialog import EditDialog
 from .theme import STYLE
 from ..version import APP_NAME, VERSION
 from .dossiers import DossierPanel
+from .cenm_module import CenmModulePanel
+from ..integrations.modules import CenmModules
 
 class Window(QMainWindow):
     def __init__(self, office):
@@ -37,7 +39,22 @@ class Window(QMainWindow):
         self.draft = None
         self._closing_when_idle = False
         body = QWidget()
-        self.setCentralWidget(body)
+        self.workspaces = QTabWidget()
+        self.setCentralWidget(self.workspaces)
+        self.workspaces.addTab(body, "Tài liệu & PDF")
+        self.office.cenm_modules = CenmModules(self.office.root, ROOT)
+        self._pending_cenm = None
+        self._closing_cenm = False
+        self.cenm_panels = {}
+        for mode, label in (("scan", "Scan / Upload"), ("audit", "Ký số CENM")):
+            panel = CenmModulePanel(mode, lambda checked=False, m=mode: self.safe(lambda: self.open_cenm_module(m)),
+                                    lambda: self.safe(self.close_cenm_module), user["role"] in ROLES[:2])
+            self.cenm_panels[mode] = panel
+            self.workspaces.addTab(panel, label)
+        self.module_timer = QTimer(self)
+        self.module_timer.setInterval(250)
+        self.module_timer.timeout.connect(self.poll_cenm_module)
+        self.module_timer.start()
         layout = QVBoxLayout(body)
         layout.setContentsMargins(18, 14, 18, 10)
         header = QHBoxLayout()
@@ -203,10 +220,13 @@ class Window(QMainWindow):
 
     def show_about(self):
         QMessageBox.about(self, APP_NAME, f"<h2>{APP_NAME}</h2><p>Phiên bản {VERSION} · Windows 64-bit</p>"
-                          "<p>Quản lý tài liệu, chỉnh sửa PDF trên bản nháp và tra cứu hồ sơ CENM.</p>"
+                          "<p>Quản lý PDF, tra cứu CENM, scan/upload và ký số theo ngày hoặc khoảng ngày.</p>"
                           "<p>Tệp gốc được giữ nguyên. Chỉ lưu thay đổi khi chọn <b>Lưu bản mới</b>.</p>")
 
     def show_dossiers(self):
+        if self.office.cenm_modules.active:
+            raise ValueError("Hãy đóng phiên Scan/Ký số trước khi tra cứu CENM.")
+        self.workspaces.setCurrentIndex(0)
         self.lookup_dock.show()
         self.lookup_dock.raise_()
         self.resizeDocks([self.lookup_dock], [420], Qt.Orientation.Horizontal)
@@ -616,11 +636,60 @@ class Window(QMainWindow):
             self.refresh(self.office.restore(self.office.trash / name))
 
     def cenm(self, prefix):
+        self.open_cenm_module("scan" if prefix == "CENMScan-v" else "audit")
+
+    def open_cenm_module(self, mode):
+        self.office.require(*ROLES[:2])
         if self.lookup_panel.busy:
             raise ValueError("Đang tra cứu hồ sơ. Chờ lượt đọc kết thúc trước khi mở công cụ Scan/Ký số.")
-        if QMessageBox.question(self, "Công cụ CENM thật", "Mở công cụ CENM hiện tại? Phiên tra cứu sẽ đóng trước khi mở; upload và ký số trong công cụ này là thao tác thật.") == QMessageBox.StandardButton.Yes:
-            self.office.launch_cenm(ROOT, prefix)
-            self.lookup_panel.failed("Đã đóng phiên tra cứu để dùng Scan/Ký số. Hồ sơ đã lưu vẫn xem ngoại tuyến được.")
+        manager = self.office.cenm_modules
+        panel = self.cenm_panels[mode]
+        if manager.active:
+            if manager.mode == mode:
+                self.workspaces.setCurrentWidget(panel)
+                return
+            if manager.state()["busy"]:
+                self.workspaces.setCurrentWidget(self.cenm_panels[manager.mode])
+                raise ValueError("Phiên CENM đang xử lý. Hãy đợi hoàn tất hoặc dừng trong thẻ hiện tại trước khi chuyển.")
+            self._pending_cenm = mode
+            manager.request_close()
+            return
+        self.lookup_dock.hide()
+        self.workspaces.setCurrentWidget(panel)
+        self.office.launch_cenm(ROOT, "CENMScan-v" if mode == "scan" else "CENMAudit-v", int(panel.surface.winId()))
+        self.lookup_panel.failed("Phiên tra cứu đã đóng để dùng Scan/Ký số. Hồ sơ đã lưu vẫn xem ngoại tuyến được.")
+
+    def close_cenm_module(self):
+        manager = self.office.cenm_modules
+        if manager.active and manager.state()["busy"]:
+            raise ValueError("Đang xử lý hoặc có hộp thoại đang mở. Hãy đợi hoàn tất, hoặc bấm Dừng/Hủy trong mô-đun trước khi đóng phiên.")
+        manager.request_close()
+
+    def poll_cenm_module(self):
+        manager = self.office.cenm_modules
+        active = manager.active
+        state = manager.state()
+        if active and manager.closing and state.get("ready") and not state["busy"] and not manager.command_path.exists():
+            # A new action may have started between the last idle report and Close.
+            # The native host rejects that Close; retry only after it is idle again.
+            manager.request_close()
+        for mode, panel in self.cenm_panels.items():
+            selected = active and manager.mode == mode
+            panel.open_button.setEnabled(not self._closing_cenm and not selected and self.office.current["role"] in ROLES[:2])
+            panel.close_button.setEnabled(selected and state.get("ready", False) and not manager.closing)
+            panel.placeholder.setVisible(not selected)
+            if selected:
+                panel.status.setText("Đang đóng phiên…" if manager.closing else
+                                     "Đang mở mô-đun…" if not state.get("ready") else
+                                     "Phiên CENM đang xử lý / có hộp thoại mở" if state["busy"] else "Phiên CENM sẵn sàng")
+            else:
+                panel.status.setText(manager.last_error or "Sẵn sàng mở phiên CENM.")
+        if not active and self._pending_cenm:
+            mode, self._pending_cenm = self._pending_cenm, None
+            self.safe(lambda: self.open_cenm_module(mode))
+        if not active and self._closing_cenm:
+            self._closing_cenm = False
+            self.close()
 
     def accounts(self):
         dialog = QDialog(self)
@@ -669,6 +738,11 @@ class Window(QMainWindow):
         dialog.exec()
 
     def closeEvent(self, event):
+        manager = self.office.cenm_modules
+        if manager.active and manager.state()["busy"]:
+            QMessageBox.information(self, "Phiên CENM đang mở", "Hãy đợi xử lý hoàn tất hoặc dừng an toàn trong thẻ Scan/Ký số, rồi đóng Office. Nếu đang mở hộp thoại, hãy đóng hộp thoại trước.")
+            event.ignore()
+            return
         if not self.confirm_leave_draft():
             event.ignore()
             return
@@ -676,5 +750,12 @@ class Window(QMainWindow):
             self._closing_when_idle = True
             event.ignore()
             return
+        if manager.active:
+            self._pending_cenm = None
+            self._closing_cenm = True
+            manager.request_close()
+            event.ignore()
+            return
+        self.module_timer.stop()
         self.pdf.close()
         super().closeEvent(event)

@@ -144,12 +144,10 @@ class DatabaseTests(unittest.TestCase):
 
     def test_cenm_launch_record_does_not_claim_upload_success(self):
         store = self.admin()
-        dist = self.root/"dist"
-        dist.mkdir()
-        (dist/"CENMScan-v1.2.3.exe").write_bytes(b"fixture")
-        with patch("vpcc_office.services.cenm.subprocess.Popen") as popen:
-            popen.return_value.pid = 12345
-            store.launch_cenm(self.root, "CENMScan-v")
+        with patch("vpcc_office.integrations.modules.CenmModules.launch") as launch:
+            launch.return_value.pid = 12345
+            store.launch_cenm(self.root, "CENMScan-v", parent_handle=42)
+            launch.assert_called_once_with("scan", 42)
         row = store.db.execute("SELECT * FROM tool_runs").fetchone()
         self.assertEqual(row["state"], "launched")
         self.assertEqual(row["process_id"], 12345)

@@ -1,5 +1,0 @@
-CENM Scan 1.1.50
-
-Bổ sung nhận diện lỗi dịch vụ HTTP 502/503/504 khi đăng nhập CENM và giữ phân loại lỗi kết nối khi hết lượt phục hồi nội bộ. Dùng dữ liệu CENMScan-backup hiện có cạnh dist.
-
-Không xóa history, queue-state, scan-progress hoặc báo cáo. Tệp đã xác minh được giữ. Không đóng phần mềm Token hay thay đổi phân quyền CENM để thử vượt lỗi dịch vụ máy chủ.

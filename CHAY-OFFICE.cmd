@@ -1,6 +1,6 @@
 @echo off
-if exist "%~dp0dist\VPCCOffice-v1.0.0.exe" (
-  start "" "%~dp0dist\VPCCOffice-v1.0.0.exe"
+if exist "%~dp0dist\VPCCOffice-v1.1.0.exe" (
+  start "" "%~dp0dist\VPCCOffice-v1.1.0.exe"
   exit /b
 )
 "%~dp0.venv\Scripts\python.exe" "%~dp0office\main.py"

@@ -1,6 +1,6 @@
 ﻿# Mã nguồn VPCC Office
 
-VPCC Office 1.0.0 là ứng dụng Windows quản lý tài liệu, chỉnh sửa PDF trên bản nháp, in và tra cứu CENM. Bản phát hành chạy độc lập với Python. Xem [hướng dẫn sử dụng](USER-GUIDE.txt).
+VPCC Office 1.1.0 là ứng dụng Windows quản lý tài liệu, chỉnh sửa PDF trên bản nháp, in, tra cứu CENM, scan/upload và ký số theo ngày/khoảng ngày trong cùng cửa sổ. Bản phát hành chạy độc lập với Python. Xem [hướng dẫn sử dụng](USER-GUIDE.txt).
 
 Chạy mã nguồn từ thư mục gốc:
 
@@ -19,6 +19,15 @@ Chạy mã nguồn từ thư mục gốc:
 Dữ liệu nằm ngoài mã nguồn tại `%LOCALAPPDATA%\VPCCOffice-Python-Demo`; tiếp tục dùng database/tài khoản/PDF cũ. Hướng dẫn đầy đủ ở [PYTHON-DEMO.md](PYTHON-DEMO.md) và [SQLite](../docs/SQLITE.md).
 
 Bản C#/PowerShell trước đây nằm trong `legacy/dotnet/`, không dùng cho bản phát hành hiện tại.
+
+Bộ xử lý CENM ở `legacy/cenm/` và các partial C# trong `release/` được biên dịch thành DLL nội bộ bởi `release/cenm_modules.py`. Giao diện WinForms được gắn vào các thẻ Qt; không cần Scan/Audit EXE. DLL không nhúng CSV lịch sử cá nhân. Host STA giữ mutex phiên, báo trạng thái và chỉ chấp nhận đóng khi rảnh. Việc đóng Office bình thường luôn chờ phiên xử lý kết thúc an toàn.
+
+Để chạy mô-đun từ mã nguồn, build trước (thay đường dẫn driver bằng bản tương thích trên máy):
+
+```powershell
+.\.venv\Scripts\python.exe release/cenm_modules.py --output release/.build-temp/office-cenm --driver .cenm-driver/<version>/chromedriver-win64/chromedriver.exe
+.\.venv\Scripts\python.exe tests/manual/review_office_modules.py
+```
 
 ## Đóng gói Windows
 

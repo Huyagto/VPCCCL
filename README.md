@@ -1,10 +1,10 @@
 ﻿# VPCC Office
 
-**Phiên bản chính thức 1.0.0** cho Windows 64-bit: xem, chỉnh sửa và in PDF; tài khoản và phân quyền; SQLite quản lý tài liệu, phiên bản và lịch sử thao tác. Công cụ tải scan và ký số CENM hiện có được giữ riêng.
+**Phiên bản chính thức 1.1.0** cho Windows 64-bit: xem, chỉnh sửa và in PDF; tài khoản và phân quyền; SQLite quản lý tài liệu, phiên bản và lịch sử thao tác. Scan/upload và ký số theo ngày hoặc khoảng ngày nằm ngay trong các thẻ Office.
 
 ## Tải và sử dụng
 
-Tải EXE hoặc gói ZIP trong mục **Releases** của kho này. Giải nén và mở `VPCCOffice-v1.0.0.exe`; không cần cài Python. [Hướng dẫn sử dụng](office/USER-GUIDE.txt) có trong gói ZIP và mở được bằng F1 trong ứng dụng.
+Tải EXE hoặc gói ZIP trong mục **Releases** của kho này. Giải nén và mở `VPCCOffice-v1.1.0.exe`; không cần cài Python. [Hướng dẫn sử dụng](office/USER-GUIDE.txt) có trong gói ZIP và mở được bằng F1 trong ứng dụng.
 
 Ứng dụng tiếp tục sử dụng kho dữ liệu cũ trên máy, không chứa tài khoản, PIN, PDF hoặc lịch sử CENM cá nhân trong bản phát hành. Gói Office không bao gồm các EXE Scan/Audit riêng.
 
@@ -48,13 +48,13 @@ office/
     services/               # Tài khoản, tài liệu, CENM, bảo trì
     pdf/                    # Dựng trang, in, xóa vùng QR/chữ ký
     ui/                     # Cửa sổ, hộp thoại, giao diện
-    integrations/           # Đăng nhập/tra cứu/tải PDF từ CENM, không upload/ký
+    integrations/           # Tra cứu CENM và vòng đời mô-đun Scan/Ký nội bộ
 docs/                       # SQLite và hướng dẫn CENM cũ
 tests/test_office_*.py       # Kiểm tra Python
 .vscode/                    # Chạy/debug và loại trừ dữ liệu lớn
 ```
 
-Các công cụ CENM riêng không thuộc gói Office. Ứng dụng có thể mở công cụ đã có trong `tools`, `dist` hoặc cạnh EXE; giữ nguyên kho lịch sử và tiến độ riêng của công cụ đó.
+Office đóng gói giao diện và bộ xử lý Scan/Ký thành mô-đun nội bộ, không mở EXE Scan/Audit rời. Cần Windows PowerShell 5.1 và .NET Framework 4.8. Lịch sử và tiến độ cũ giữ nguyên tại CENMAudit và CENMScan-backup; máy mới dùng thư mục cenm trong kho Office. Chỉ một phiên CENM hoạt động mỗi lúc.
 
 ## Dữ liệu và sử dụng
 

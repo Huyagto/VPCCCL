@@ -26,4 +26,16 @@ Vì vậy, kiểm thử Chrome/trang mẫu chứng minh cơ chế DOM, paging, b
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_office_*.py" -v
 ```
 
-Không build EXE. Không dừng CENMAudit, không sửa lịch sử/tiến độ/nhật ký chống ký trùng và không gửi chữ ký trong lần thay đổi này.
+Không build EXE. Không dừng CENMAudit, không sửa lịch sử/tiến độ/nhật ký chống ký trùng và không gửi chữ ký trong lần thay đổi ngày 17/12/2026.
+
+## Office 1.1.0 tích hợp Scan/Ký — 30/12/2026
+
+Scan/upload và ký số được đưa vào các thẻ của Office bằng DLL nội bộ và host STA; không phụ thuộc EXE Scan/Audit rời. Ký một ngày hoặc khoảng ngày đầy đủ, lịch sử, tiến độ, Dừng/Hủy và các quy tắc chống gửi ký lặp được giữ nguyên. Các kho CENMAudit và CENMScan-backup hiện có được mở tại chỗ; không di chuyển hoặc xóa dữ liệu.
+
+- 44 kiểm thử `test_office_*.py` đạt: PDF, tài khoản, SQLite, tra cứu, đường dẫn dữ liệu cũ/máy mới, cách ly phiên, thông tin nhạy cảm và vòng đời đóng Office. Tình huống tác vụ bắt đầu giữa lúc báo rảnh và nhận yêu cầu đóng được kiểm tra bằng fixture; host chỉ đóng sau khi rảnh lại. Có kiểm tra Chrome giữ tạm handle của PDF vừa tải.
+- `tests/manual/review_office_modules.py` mở cả hai giao diện WinForms trong Office, kiểm tra HWND con có đúng cha Qt, chụp giao diện ở 1000×650 và 1360×1000, kiểm tra mutex và đóng phiên bình thường. Dữ liệu tạm; không bấm Bắt đầu ký/upload. Ảnh ở `tests/results/office-integrated-modules/`.
+- `tests/cenm_release_resources.ps1` kiểm tra DLL không có executable entry point, không nhúng CSV/credentials và 26 resource nguồn khớp hash. `tests/audit_exact_day_ui.ps1` kiểm tra trực tiếp các picker dd/MM/yyyy, lưu/khôi phục phạm vi, khóa ngày khi chạy và tách tiến độ theo ngày/khoảng ngày.
+- Các fixture `source_layout`, `audit_date_range`, `audit_exact_day`, `audit_single_browser_fallback`, `audit_completion_retry`, `audit_permission_retry`, `audit_plugin_failure`, `audit_tsa_recovery`, `audit_signing_journal`, `audit_retry_controls` đạt; không gọi ký/upload thật.
+- Build Office chạy hai lượt tự kiểm tra EXE trên kho tạm: PDF/SQLite/Qt và mở/kiểm tra control nhúng/đóng mô-đun Scan/Ký. Manifest ghi kết quả, SHA256 EXE và DLL. ZIP chỉ chứa Office EXE, checksum, manifest và hướng dẫn; không có dữ liệu cá nhân.
+
+Không ký hay upload hồ sơ thật để kiểm thử bản tích hợp. Quyền tài khoản, USB Token, phần mềm ký, mạng và máy chủ CENM vẫn cần được kiểm chứng trong vận hành thực tế. Không cam kết mọi lỗi bên ngoài ứng dụng đều bị loại bỏ. Việc ẩn hình chữ ký khi xem/in không sửa PDF gốc.

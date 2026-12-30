@@ -4,14 +4,68 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import time
+
+
+def check_embedded_modules(app, window, root):
+    import ctypes
+    os.environ.update(CENM_DATA_DIR=str(root / "scan"), CENM_AUDIT_DATA_DIR=str(root / "audit"),
+                      CENM_HISTORY_DIR=str(root / "scan/history"))
+    kernel = ctypes.WinDLL("user32", use_last_error=True)
+    kernel.GetParent.argtypes = [ctypes.c_void_p]
+    kernel.GetParent.restype = ctypes.c_void_p
+    manager = window.office.cenm_modules
+
+    def wait_until(predicate):
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
+            app.processEvents()
+            if predicate():
+                return
+            if not manager.active and manager.process.returncode:
+                raise RuntimeError("Internal CENM host failed to start")
+            time.sleep(.025)
+        raise RuntimeError("Internal CENM host did not respond")
+
+    checks = []
+    for mode in ("audit", "scan"):
+        window.open_cenm_module(mode)
+        wait_until(lambda: manager.state().get("ready"))
+        state = manager.state()
+        if state["busy"] or kernel.GetParent(state["hwnd"]) != int(window.cenm_panels[mode].surface.winId()):
+            raise RuntimeError("CENM interface was not embedded inside Office")
+        # Enumeration verifies that the native child controls are present, not just a blank HWND.
+        titles = []
+        callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        kernel.GetWindowTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+        kernel.EnumChildWindows.argtypes = [ctypes.c_void_p, callback_type, ctypes.c_void_p]
+
+        @callback_type
+        def inspect(handle, _):
+            text = ctypes.create_unicode_buffer(512)
+            kernel.GetWindowTextW(handle, text, 512)
+            titles.append(text.value)
+            return True
+
+        kernel.EnumChildWindows(state["hwnd"], inspect, None)
+        if not any(("Ký theo khoảng ngày" if mode == "audit" else "Lịch sử thùng") in text for text in titles):
+            raise RuntimeError("Missing native CENM controls")
+        window.close_cenm_module()
+        wait_until(lambda: not manager.active)
+        checks.extend([mode + "-embedded-controls", mode + "-idle-close"])
+    return checks
 
 
 def run(argv):
     parser = argparse.ArgumentParser()
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--report", required=True)
+    parser.add_argument("--native-modules", action="store_true")
     args = parser.parse_args(argv)
-    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    if args.native_modules:
+        os.environ.pop("QT_QPA_PLATFORM", None)
+    else:
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from PySide6.QtWidgets import QApplication
     from PySide6.QtGui import QFontDatabase
     from PySide6.QtCore import QSize
@@ -64,12 +118,15 @@ def run(argv):
                 if not window.grab().save(str(Path(args.report).with_suffix(".png"))):
                     raise RuntimeError("UI screenshot failed")
                 result.update(success=True, checks=["sqlite", "offline-login", "pdf-import", "draft", "undo", "redo", "save-version", "original-preserved", "qt-pdf-render", "ui"])
+                if args.native_modules:
+                    result["checks"].extend(check_embedded_modules(app, window, root))
             finally:
                 if window:
                     window.close()
                     app.processEvents()
                 office.close()
     except Exception as exc:
+        result["success"] = False
         result["error"] = str(exc)
     Path(args.report).write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0 if result["success"] else 1

@@ -40,6 +40,13 @@ def main():
         raise RuntimeError("Place ChromeDriver under .cenm-driver/<version>/chromedriver-win64/ before building")
     driver = max(drivers, key=lambda p: tuple(map(int, re.findall(r"\d+", p.parent.parent.name))))
     driver_version = driver.parent.parent.name
+    from cenm_modules import build_modules
+    modules = build_modules(work / "cenm", driver)
+    import os
+    check_env = {**os.environ, "VPCC_TEST_MODULE_PATH": str((modules / "OfficeCenm.dll").resolve())}
+    for check in ("cenm_release_resources.ps1", "audit_exact_day_ui.ps1"):
+        subprocess.run(["powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "tests" / check)],
+                       cwd=ROOT, env=check_env, check=True, timeout=90)
     arguments = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",
                  "--name", name, "--paths", str(ROOT / "office"), "--distpath", str(dist),
                  "--workpath", str(work / "build"), "--specpath", str(work), "--noupx",
@@ -47,6 +54,7 @@ def main():
                  "--hidden-import", "PySide6.QtSvg", "--hidden-import", "vpcc_office.release_check",
                  "--copy-metadata", "pypdf", "--copy-metadata", "PySide6", "--copy-metadata", "shiboken6",
                  "--add-data", f"{ROOT / 'office/vpcc_office/assets'}:vpcc_office/assets",
+                 "--add-data", f"{modules}:cenm",
                  "--add-binary", f"{driver}:.cenm-driver/{driver_version}/chromedriver-win64"]
     for notice in driver.parent.glob("*.chromedriver"):
         arguments.extend(["--add-data", f"{notice}:.cenm-driver/{driver_version}/chromedriver-win64"])
@@ -58,19 +66,26 @@ def main():
     completed = subprocess.run([str(exe), "--self-test", "--report", str(report)], cwd=work, timeout=150)
     if completed.returncode or not report.is_file() or not json.loads(report.read_text(encoding="utf-8"))["success"]:
         raise RuntimeError("Built executable failed its isolated smoke check")
+    native_report = work / "native-module-check.json"
+    native_report.unlink(missing_ok=True)
+    native = subprocess.run([str(exe), "--self-test", "--native-modules", "--report", str(native_report)], cwd=work, timeout=150)
+    if native.returncode or not native_report.is_file() or not json.loads(native_report.read_text(encoding="utf-8"))["success"]:
+        raise RuntimeError("Built executable failed its embedded Scan/signing check")
     sha = hashlib.sha256(exe.read_bytes()).hexdigest().upper()
     checksum = dist / f"{name}.exe.SHA256.txt"
     checksum.write_text(f"{sha}  {exe.name}\n", encoding="ascii")
     manifest = dist / f"{name}.manifest.json"
     source_hash = hashlib.sha256()
     for path in sorted((ROOT / "office/vpcc_office").rglob("*")):
-        if path.is_file() and path.suffix in {".py", ".svg"}:
+        if path.is_file() and path.suffix in {".py", ".svg", ".ps1"}:
             source_hash.update(path.relative_to(ROOT).as_posix().encode())
             source_hash.update(path.read_bytes())
     manifest.write_text(json.dumps({"product": "VPCC Office", "version": VERSION,
         "built_utc": datetime.now(timezone.utc).isoformat(), "sha256": sha,
         "source_sha256": source_hash.hexdigest(), "driver_version": driver_version,
-        "executable_smoke_check": json.loads(report.read_text(encoding="utf-8"))}, ensure_ascii=False, indent=2), encoding="utf-8")
+        "cenm_module_sha256": hashlib.sha256((modules / "OfficeCenm.dll").read_bytes()).hexdigest().upper(),
+        "executable_smoke_check": json.loads(report.read_text(encoding="utf-8")),
+        "native_module_check": json.loads(native_report.read_text(encoding="utf-8"))}, ensure_ascii=False, indent=2), encoding="utf-8")
     package = dist / f"VPCCOffice-{VERSION}-win64.zip"
     with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         for path in (exe, checksum, manifest):

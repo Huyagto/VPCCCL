@@ -24,8 +24,14 @@ def show_help(parent):
     <h3>3. Tra cứu CENM</h3>
     <p>Chọn ngày, lọc theo SCC hoặc tên, chọn hồ sơ rồi mở PDF đính kèm. Cần mạng, Chrome
     và tài khoản CENM hợp lệ. Đóng công cụ Scan/Audit trước khi đăng nhập tra cứu để tránh tranh phiên.</p>
-    <p>Scan và ký số được mở bằng công cụ CENM riêng nếu đã có trên máy.</p>
-    <h3>4. Dữ liệu và sao lưu</h3>
+    <h3>4. Scan và ký số ngay trong Office</h3>
+    <p>Mở thẻ <b>Scan / Upload</b> hoặc <b>Ký số CENM</b>, rồi mở phiên.
+    Mỗi lần chỉ dùng một phiên CENM; đóng phiên đó trước khi tra cứu hoặc chuyển chức năng.</p>
+    <p>Ký một ngày: chọn <b>Từ ngày</b>. Ký nhiều ngày/tháng/năm: tích <b>Ký theo khoảng ngày</b>
+    và chọn cả hai mốc ngày, bao gồm ngày đầu và ngày cuối. Hồ sơ không có PDF được bỏ qua như trước.</p>
+    <p>Lịch sử, tiến độ và chức năng Dừng/Hủy nằm trong từng thẻ. Office chặn đóng khi đang xử lý;
+    hãy đợi hoàn tất hoặc dừng an toàn trước khi đóng. Ký thật cần quyền CENM và USB Token/phần mềm ký hợp lệ.</p>
+    <h3>5. Dữ liệu và sao lưu</h3>
     <p>Tài liệu, tài khoản và lịch sử tiếp tục nằm trong kho dữ liệu cũ trên máy.
     Quản trị có thể xem vị trí kho ở mục <b>Dung lượng</b>. Sao lưu toàn bộ kho trước khi chuyển máy.</p>
     """)

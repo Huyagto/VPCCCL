@@ -139,5 +139,25 @@ class CenmTests(unittest.TestCase):
             with self.assertRaises(ValueError): office.accept_cenm_login(self.session,"anything")
             self.assertFalse(office.has_users())
 
+    def test_download_releases_a_pdf_briefly_locked_by_chrome(self):
+        self.session.username = "employee"
+        self.session.authenticated = True
+        self.session.lookup_date("2026-12-17")
+        files = self.session.attachments("1")
+        original_unlink = Path.unlink
+        attempts = []
+
+        def briefly_locked(path, *args, **kwargs):
+            attempts.append(path.name)
+            if len(attempts) == 1:
+                raise PermissionError("fixture: Chrome still owns the file")
+            return original_unlink(path, *args, **kwargs)
+
+        with patch.object(Path, "unlink", briefly_locked):
+            content = self.session.download("1", files[0])
+        self.assertTrue(content.startswith(b"%PDF-"))
+        self.assertEqual(attempts, ["download.pdf", "download.pdf"])
+        self.assertFalse(list(self.driver.downloads.glob("*.pdf")))
+
 
 if __name__ == "__main__": unittest.main()

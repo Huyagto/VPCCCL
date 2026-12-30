@@ -1,11 +1,10 @@
 ﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-foreach($entry in @(@('CENMAudit-v1.10.14.exe','1.10.14.0'),@('CENMScan-v1.1.50.exe','1.1.50.0'))){
-    $binary=Join-Path $root ('dist/'+$entry[0])
+$modulePath=if($env:VPCC_TEST_MODULE_PATH){$env:VPCC_TEST_MODULE_PATH}else{Join-Path $root 'release/.build-temp/office-cenm/OfficeCenm.dll'}
+foreach($binary in @([IO.Path]::GetFullPath($modulePath))){
     $assembly=[Reflection.Assembly]::LoadFile($binary)
-    if($assembly.GetName().Version.ToString() -ne $entry[1]){throw 'Incorrect assembly version'}
-    $expected=([IO.File]::ReadAllText($binary+'.SHA256.txt') -split '\s+')[0]
-    if((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash -ne $expected){throw 'Release checksum mismatch'}
+    if($assembly.GetType('OfficeCenmBridge') -eq $null -or $assembly.EntryPoint -ne $null){throw 'Expected internal Office DLL, not standalone executable'}
+    if(@($assembly.GetManifestResourceNames()|Where-Object{$_ -match 'audit-history|\.csv$|credentials|login\.xml'}).Count){throw 'Private data embedded in module'}
     $checked=0
     foreach($name in $assembly.GetManifestResourceNames()){
         if($name -notmatch '\.(ps1|cs)$'){continue}
@@ -18,5 +17,8 @@ foreach($entry in @(@('CENMAudit-v1.10.14.exe','1.10.14.0'),@('CENMScan-v1.1.50.
         $checked++
     }
     if($checked -eq 0 -or $assembly.GetManifestResourceNames() -notcontains 'cenm_dates.ps1'){throw 'Worker resources missing'}
-    Write-Output "PASS: $($entry[0]), version, SHA256 and $checked embedded source resources."
+    foreach($name in @('cenm_scan_state.ps1','cenm_scan_queue_ui.ps1','click_login.ps1','CENMAudit.ps1','cenm_audit_token.ps1','cenm_audit_journal.ps1')){
+        if($assembly.GetManifestResourceNames() -notcontains $name){throw "Missing module function: $name"}
+    }
+    Write-Output "PASS: internal Office DLL, no private histories and $checked embedded source resources."
 }

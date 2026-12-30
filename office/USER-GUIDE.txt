@@ -1,7 +1,7 @@
-VPCC OFFICE 1.0.0 — HƯỚNG DẪN SỬ DỤNG
+VPCC OFFICE 1.1.0 — HƯỚNG DẪN SỬ DỤNG
 
 KHỞI CHẠY
-Mở VPCCOffice-v1.0.0.exe trên Windows 64-bit. Không cần cài Python.
+Mở VPCCOffice-v1.1.0.exe trên Windows 64-bit. Không cần cài Python.
 Giải nén gói tải về vào thư mục có quyền ghi trước khi sử dụng.
 
 ĐĂNG NHẬP
@@ -13,7 +13,7 @@ TÀI LIỆU PDF
 Nhập PDF, chọn tệp rồi dùng thẻ Chỉnh sửa. Kết quả hiện trên trang chính.
 Ctrl+Z: hoàn tác. Ctrl+Y: làm lại. F11: xem trang lớn. Ctrl+S: lưu bản mới.
 Tệp gốc được giữ nguyên. Lưu trước khi thoát hoặc tắt máy; bản nháp ở RAM không tự khôi phục sau sự cố.
-Bản 1.0.0 chưa hỗ trợ sửa trực tiếp chữ có sẵn hoặc OCR.
+Chưa hỗ trợ sửa trực tiếp chữ có sẵn hoặc OCR.
 
 IN VÀ XUẤT
 In và xem trước dùng bản đang hiển thị. Lưu PDF gốc xuất bản đã lưu.
@@ -25,13 +25,24 @@ Chọn ngày, lọc SCC/tên, chọn hồ sơ và tệp rồi mở PDF.
 Đóng Scan/Audit trước khi đăng nhập tra cứu để tránh tranh phiên.
 ChromeDriver được kèm trong EXE. Nếu Chrome đổi phiên bản lớn và không tương thích,
 cập nhật ứng dụng hoặc đặt driver phù hợp trong .cenm-driver/<version>/chromedriver-win64 cạnh EXE.
-Scan/Ký số là công cụ riêng, được tìm trong thư mục tools, dist hoặc cạnh EXE.
-Gói Office không chứa dữ liệu hay lịch sử cá nhân của các công cụ này.
+SCAN / UPLOAD VÀ KÝ SỐ
+Các chức năng nằm trong thẻ Scan / Upload và Ký số CENM của Office, không cần EXE riêng.
+Bấm Mở phiên; đăng nhập trong thẻ tương ứng và sử dụng các chức năng/lịch sử hiện có.
+Ký một ngày: chọn Từ ngày. Ký nhiều ngày/tháng/năm: tích Ký theo khoảng ngày,
+chọn ngày bắt đầu và kết thúc (bao gồm cả hai mốc). Hồ sơ thiếu PDF được bỏ qua như trước.
+Chỉ một phiên CENM hoạt động mỗi lúc. Đóng phiên trước khi chuyển sang chức năng khác hoặc tra cứu.
+Đợi xử lý hoàn tất hoặc Dừng/Hủy an toàn trước khi đóng Office. Không tắt cưỡng bức khi đang ký.
+Cần Windows PowerShell 5.1, .NET Framework 4.8, Chrome và USB Token/phần mềm ký hợp lệ.
+Gói Office không chứa tài khoản, PIN, PDF hay lịch sử cá nhân.
 
 DỮ LIỆU VÀ SAO LƯU
 Tiếp tục dùng %LOCALAPPDATA%\VPCCOffice-Python-Demo để giữ tài khoản, PDF và lịch sử cũ.
 Sao lưu toàn bộ thư mục khi chuyển máy. Không xóa kho dữ liệu khi cập nhật EXE.
 Quản trị xem dung lượng và quản lý tài khoản trong ứng dụng.
+Khi chạy trong thư mục dự án cũ, giữ nguyên CENMAudit và CENMScan-backup cạnh thư mục dist.
+Trên máy mới, dữ liệu Scan/Ký nằm trong kho Office, thư mục con cenm.
+Các biến CENM_AUDIT_DATA_DIR, CENM_DATA_DIR, CENM_HISTORY_DIR vẫn được tôn trọng nếu đã cấu hình.
+Không xóa các thư mục lịch sử, báo cáo, signing-journal, tiến độ hoặc hồ sơ khi cập nhật.
 
 TRỢ GIÚP
 F1 mở hướng dẫn trong ứng dụng. Mục Trợ giúp có thông tin phiên bản.

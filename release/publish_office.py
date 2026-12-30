@@ -54,6 +54,8 @@ def main():
         raise RuntimeError("Executable hash changed after verification")
     if not manifest["executable_smoke_check"]["success"]:
         raise RuntimeError("Executable check did not pass")
+    if not manifest.get("native_module_check", {}).get("success"):
+        raise RuntimeError("Embedded Scan/signing check did not pass")
     assets = [ROOT / "dist" / f"VPCCOffice-{VERSION}-win64.zip", exe,
               ROOT / "dist" / f"VPCCOffice-v{VERSION}.exe.SHA256.txt", manifest_path]
     body = ("## VPCC Office " + VERSION + "\n\n"
@@ -61,9 +63,12 @@ def main():
         "- Quản lý PDF, phiên bản, lịch sử, tài khoản và phân quyền bằng SQLite.\n"
         "- Sửa trên bản nháp; hoàn tác/làm lại, xem trang lớn, lưu thành phiên bản mới.\n"
         "- In/xem trước, xuất PDF, tra cứu CENM theo ngày và mở tệp đính kèm.\n"
-        "- Nhận diện phiên bản, biểu tượng, hướng dẫn F1 và chặn mở trùng kho dữ liệu.\n\n"
-        "Đã qua 37 kiểm thử và tự kiểm tra EXE trên kho dữ liệu tạm. CENM thật và máy in vật lý phụ thuộc môi trường vận hành. "
-        "Scan/Audit là công cụ riêng, không nằm trong gói Office. Không kèm tài khoản, PDF hay lịch sử cá nhân.\n\n"
+        "- Scan/upload và ký số theo ngày hoặc khoảng ngày ngay trong các thẻ Office.\n"
+        "- Một EXE Office; mô-đun nội bộ giữ lịch sử cũ và chặn tranh phiên CENM.\n"
+        "- Chặn đóng khi đang xử lý; cần Dừng/Hủy an toàn hoặc đợi hoàn tất.\n\n"
+        "Đã chạy kiểm thử hồi quy và tự kiểm tra EXE trên kho dữ liệu tạm, gồm mở/đóng các mô-đun nhúng. "
+        "Không thực hiện ký/upload hồ sơ thật trong kiểm thử. Cần Windows PowerShell 5.1, .NET Framework 4.8, Chrome và USB Token/phần mềm ký phù hợp. "
+        "Không kèm tài khoản, PIN, PDF hay lịch sử cá nhân.\n\n"
         "Giữ kho dữ liệu cũ tại `%LOCALAPPDATA%/VPCCOffice-Python-Demo`. Bản nháp chưa lưu không tự khôi phục sau sự cố. "
         "EXE chưa ký chứng thư mã nhà phát hành.\n\nSHA256 EXE: `" + manifest["sha256"] + "`\n")
     existing = [r for r in api("GET", "/releases?per_page=100") if r["tag_name"] == tag]
