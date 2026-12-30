@@ -56,6 +56,8 @@ def main():
         raise RuntimeError("Executable check did not pass")
     if not manifest.get("native_module_check", {}).get("success"):
         raise RuntimeError("Embedded Scan/signing check did not pass")
+    if not manifest.get("shared_store_check", {}).get("success"):
+        raise RuntimeError("LAN database check did not pass")
     assets = [ROOT / "dist" / f"VPCCOffice-{VERSION}-win64.zip", exe,
               ROOT / "dist" / f"VPCCOffice-v{VERSION}.exe.SHA256.txt", manifest_path]
     body = ("## VPCC Office " + VERSION + "\n\n"
@@ -66,6 +68,9 @@ def main():
         "- Scan/upload và ký số theo ngày hoặc khoảng ngày ngay trong các thẻ Office.\n"
         "- Một EXE Office; mô-đun nội bộ giữ lịch sử cũ và chặn tranh phiên CENM.\n"
         "- Chặn đóng khi đang xử lý; cần Dừng/Hủy an toàn hoặc đợi hoàn tất.\n\n"
+        "- Kho chung qua HTTPS trong LAN: nhiều máy dùng chung tài khoản, PDF, phiên bản và lịch sử.\n"
+        "- Máy giữ kho mở SQLite cục bộ; máy khách không mở trực tiếp database trên ổ mạng.\n"
+        "- Cần chuẩn bị kho và cấu hình kết nối trước khi dùng chung; xem LAN-SETUP.md trong ZIP.\n\n"
         "Đã chạy kiểm thử hồi quy và tự kiểm tra EXE trên kho dữ liệu tạm, gồm mở/đóng các mô-đun nhúng. "
         "Không thực hiện ký/upload hồ sơ thật trong kiểm thử. Cần Windows PowerShell 5.1, .NET Framework 4.8, Chrome và USB Token/phần mềm ký phù hợp. "
         "Không kèm tài khoản, PIN, PDF hay lịch sử cá nhân.\n\n"

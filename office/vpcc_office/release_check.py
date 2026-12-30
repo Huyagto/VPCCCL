@@ -61,6 +61,7 @@ def run(argv):
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--report", required=True)
     parser.add_argument("--native-modules", action="store_true")
+    parser.add_argument("--shared-store", action="store_true")
     args = parser.parse_args(argv)
     if args.native_modules:
         os.environ.pop("QT_QPA_PLATFORM", None)
@@ -120,6 +121,9 @@ def run(argv):
                 result.update(success=True, checks=["sqlite", "offline-login", "pdf-import", "draft", "undo", "redo", "save-version", "original-preserved", "qt-pdf-render", "ui"])
                 if args.native_modules:
                     result["checks"].extend(check_embedded_modules(app, window, root))
+                if args.shared_store:
+                    from .server.smoke import run as check_shared
+                    result["checks"].extend(check_shared(root / "lan"))
             finally:
                 if window:
                     window.close()

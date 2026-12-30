@@ -28,7 +28,17 @@ Chỉnh sửa tương tác hiện là bản nháp trong RAM: không tạo PDF m�
 
 `documents.cenm_owner_id` và cache CENM được giới hạn theo tài khoản. Bản sửa kế thừa chủ sở hữu từ PDF nguồn CENM. PDF nhập tay vẫn dùng chung theo quyền của văn phòng như trước. Quyền trong app không thay thế ACL Windows trên thư mục dữ liệu.
 
-Kết nối bật foreign keys, WAL, `synchronous=FULL` và chờ khóa tối đa 15 giây. Đây vẫn là SQLite cục bộ, không đặt database trên ổ mạng để nhiều máy cùng ghi.
+Kết nối bật foreign keys, WAL, `synchronous=FULL` và chờ khóa tối đa 15 giây. Không đặt database trên ổ mạng để nhiều máy cùng mở trực tiếp.
+
+## Kho chung LAN từ Office 1.2.0
+
+Khi có `office-connection.json` cạnh EXE, desktop dùng `services/shared.py` và dịch vụ HTTPS `server/api.py`. Chỉ máy giữ kho mở `VPCCOffice-data/office.sqlite3` trên ổ cục bộ; PDF nằm trong `documents/` của kho đó. Các desktop dùng bộ đệm riêng tài khoản để hiển thị; thiếu kết nối không được coi là lưu thành công hoặc tự tạo database riêng. Nhấn Làm mới để nhận thay đổi từ máy khác. Xem [cấu hình LAN](../office/LAN-SETUP.md).
+
+Server kiểm tra session/vai trò cho mỗi thao tác, không nhận SQL hoặc đường dẫn filesystem từ máy khách. `lan_sessions` chỉ lưu hash token và thời hạn. `lan_requests` lưu mã, hash nội dung và kết quả nghiệp vụ để phát lại yêu cầu ghi khi mất phản hồi; save có định danh giữ qua lần thử lại/khởi động desktop. `lan_lease` giữ một phiên CENM toàn văn phòng và không tự hết hạn khi mất mạng. Không đưa mật khẩu CENM/PIN vào các bảng này.
+
+Một giao dịch request bao gồm metadata, sự kiện và kết quả idempotency. Các context giao dịch service trở thành SAVEPOINT bên trong request. PDF đã lưu là bản bất biến; hai bản nháp cùng nguồn tạo hai phiên bản riêng thay vì ghi đè. Thùng rác trong chế độ LAN đổi trạng thái metadata, giữ tệp gốc tại chỗ để giao dịch không phụ thuộc một lần rename filesystem. File mới chưa commit không được tự công bố qua reconcile trên server; cần quản trị xử lý orphan sau sự cố, không tự quét xóa tệp.
+
+Lệnh chuẩn bị kho chỉ sao chép sau khi giữ khóa nguồn Office/dịch vụ. Dùng SQLite Backup API và kiểm tra hash PDF; dữ liệu nguồn không bị xóa. Chứng thư nội bộ xác thực tên máy/IP qua CA riêng trong config. Khóa TLS và database được bảo vệ bằng ACL hệ điều hành. Không nhúng dữ liệu văn phòng hoặc chứng thư riêng của nơi triển khai vào gói phát hành.
 
 Khi sửa/nhập PDF, app tạo tệp mới rồi ghi metadata và sự kiện trong một giao dịch SQLite. Nếu giao dịch thất bại, bản mới chưa được công bố sẽ được gỡ; thao tác chuyển thùng rác/khôi phục được đổi lại vị trí cũ nếu cập nhật database lỗi. Database và hệ thống tệp không có giao dịch chung: khi máy tắt giữa chừng, lần đối chiếu tiếp theo khôi phục danh mục từ tệp còn trên đĩa, nhưng thao tác cuối/quan hệ phiên bản có thể chưa được ghi đầy đủ.
 

@@ -39,3 +39,9 @@ Scan/upload và ký số được đưa vào các thẻ của Office bằng DLL 
 - Build Office chạy hai lượt tự kiểm tra EXE trên kho tạm: PDF/SQLite/Qt và mở/kiểm tra control nhúng/đóng mô-đun Scan/Ký. Manifest ghi kết quả, SHA256 EXE và DLL. ZIP chỉ chứa Office EXE, checksum, manifest và hướng dẫn; không có dữ liệu cá nhân.
 
 Không ký hay upload hồ sơ thật để kiểm thử bản tích hợp. Quyền tài khoản, USB Token, phần mềm ký, mạng và máy chủ CENM vẫn cần được kiểm chứng trong vận hành thực tế. Không cam kết mọi lỗi bên ngoài ứng dụng đều bị loại bỏ. Việc ẩn hình chữ ký khi xem/in không sửa PDF gốc.
+
+## Kho chung LAN 1.2.0 — 30/12/2026
+
+Kiểm tra bằng dịch vụ HTTPS thật trên loopback với CA riêng và nhiều client: đăng nhập, PDF/phiên bản/tùy chọn/thùng rác/lịch sử chung; lưu hai bản nháp đồng thời; mất phản hồi Save và thử lại sau khởi động client không tạo trùng; giữ bản nháp khi mất mạng; máy khách không tạo SQLite làm kho chính; chặn quyền xem/ghi, thu hồi tài khoản và cách ly PDF CENM theo người dùng. Có kiểm tra Qt đọc/sửa/lưu qua facade kho chung. Khóa CENM còn sau khi khởi tạo lại API, chỉ chủ phiên giải phóng sau khi dừng.
+
+Chuẩn bị dữ liệu thử giữ nguyên tài khoản, hash PDF và nguồn; sao chép signing-journal và bỏ qua credentials. Chứng thư không thuộc CA văn phòng bị từ chối. EXE được tự kiểm tra riêng cho PDF/SQLite, mô-đun native và hai client HTTPS. Chưa triển khai vào ổ chung thực tế vì đang chờ người dùng cung cấp đường dẫn thay cho Z:. Chưa kiểm chứng SMB, firewall, máy giữ kho hoặc hồ sơ/Token thật trên mạng văn phòng.

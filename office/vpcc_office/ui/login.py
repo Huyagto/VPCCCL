@@ -50,6 +50,10 @@ class Login(QDialog):
         fields = QFormLayout()
         self.mode = QComboBox()
         self.mode.addItems(["Tài khoản CENM trực tuyến", "Dữ liệu trên máy (ngoại tuyến)"])
+        if getattr(office, "shared", False):
+            self.mode.setItemText(0, "Kho chung và tra cứu CENM")
+            self.mode.setItemText(1, "Kho dữ liệu chung trong văn phòng")
+            self.mode.setCurrentIndex(1)
         fields.addRow("Chế độ", self.mode)
         self.name = QLineEdit()
         self.password = QLineEdit()
@@ -67,9 +71,14 @@ class Login(QDialog):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         self.mode.currentIndexChanged.connect(self.update_mode)
+        if getattr(office, "shared", False): self.update_mode()
 
     def update_mode(self):
         offline = self.mode.currentIndex() == 1
+        if getattr(self.office, "shared", False):
+            self.button.setText("Đăng nhập kho chung" if offline else "Đăng nhập kho chung và CENM")
+            self.status.setText(f"Kho chung: {self.office.url}. Cần kết nối mạng văn phòng; không tự chuyển sang dữ liệu riêng trên máy.")
+            return
         self.button.setText("Tạo quản trị trên máy" if offline and self.setup else "Đăng nhập trên máy" if offline else "Đăng nhập CENM")
         self.status.setText("Chế độ ngoại tuyến không xác thực CENM; chỉ dùng PDF và hồ sơ đã lưu trên máy."
                             if offline else "Cần mạng và Chrome. Đóng công cụ Scan/Audit trước khi mở phiên tra cứu.")
@@ -81,6 +90,14 @@ class Login(QDialog):
             if not self.name.text().strip() or not self.password.text():
                 self.status.setText("Nhập tài khoản và mật khẩu CENM.")
                 return
+            if getattr(self.office, "shared", False):
+                try:
+                    if not self.office.login(self.name.text(), self.password.text()):
+                        raise ValueError("Sai tài khoản hoặc mật khẩu kho chung.")
+                    self.office.acquire_cenm()
+                except Exception as exc:
+                    self.status.setText(str(exc))
+                    return
             self.button.setEnabled(False)
             self.mode.setEnabled(False)
             self.name.setEnabled(False)
@@ -121,6 +138,9 @@ class Login(QDialog):
 
     @Slot()
     def job_finished(self):
+        if getattr(self.office, "shared", False) and not self.office.cenm_session:
+            try: self.office.release_cenm()
+            except Exception as exc: self.status.setText(str(exc))
         self.button.setEnabled(True)
         self.mode.setEnabled(True)
         self.name.setEnabled(True)

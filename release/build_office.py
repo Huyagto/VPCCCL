@@ -52,6 +52,7 @@ def main():
                  "--workpath", str(work / "build"), "--specpath", str(work), "--noupx",
                  "--icon", str(icon), "--version-file", str(version_file),
                  "--hidden-import", "PySide6.QtSvg", "--hidden-import", "vpcc_office.release_check",
+                 "--collect-submodules", "uvicorn",
                  "--copy-metadata", "pypdf", "--copy-metadata", "PySide6", "--copy-metadata", "shiboken6",
                  "--add-data", f"{ROOT / 'office/vpcc_office/assets'}:vpcc_office/assets",
                  "--add-data", f"{modules}:cenm",
@@ -71,6 +72,11 @@ def main():
     native = subprocess.run([str(exe), "--self-test", "--native-modules", "--report", str(native_report)], cwd=work, timeout=150)
     if native.returncode or not native_report.is_file() or not json.loads(native_report.read_text(encoding="utf-8"))["success"]:
         raise RuntimeError("Built executable failed its embedded Scan/signing check")
+    shared_report = work / "shared-store-check.json"
+    shared_report.unlink(missing_ok=True)
+    shared = subprocess.run([str(exe), "--self-test", "--shared-store", "--report", str(shared_report)], cwd=work, timeout=150)
+    if shared.returncode or not shared_report.is_file() or not json.loads(shared_report.read_text(encoding="utf-8"))["success"]:
+        raise RuntimeError("Built executable failed its LAN database check")
     sha = hashlib.sha256(exe.read_bytes()).hexdigest().upper()
     checksum = dist / f"{name}.exe.SHA256.txt"
     checksum.write_text(f"{sha}  {exe.name}\n", encoding="ascii")
@@ -85,12 +91,14 @@ def main():
         "source_sha256": source_hash.hexdigest(), "driver_version": driver_version,
         "cenm_module_sha256": hashlib.sha256((modules / "OfficeCenm.dll").read_bytes()).hexdigest().upper(),
         "executable_smoke_check": json.loads(report.read_text(encoding="utf-8")),
-        "native_module_check": json.loads(native_report.read_text(encoding="utf-8"))}, ensure_ascii=False, indent=2), encoding="utf-8")
+        "native_module_check": json.loads(native_report.read_text(encoding="utf-8")),
+        "shared_store_check": json.loads(shared_report.read_text(encoding="utf-8"))}, ensure_ascii=False, indent=2), encoding="utf-8")
     package = dist / f"VPCCOffice-{VERSION}-win64.zip"
     with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         for path in (exe, checksum, manifest):
             archive.write(path, path.name)
         archive.write(ROOT / "office/USER-GUIDE.txt", "HUONG-DAN.txt")
+        archive.write(ROOT / "office/LAN-SETUP.md", "LAN-SETUP.md")
     print(json.dumps({"exe": str(exe), "zip": str(package), "sha256": sha, "bytes": exe.stat().st_size}))
 
 

@@ -32,6 +32,9 @@ def show_help(parent):
     <p>Lịch sử, tiến độ và chức năng Dừng/Hủy nằm trong từng thẻ. Office chặn đóng khi đang xử lý;
     hãy đợi hoàn tất hoặc dừng an toàn trước khi đóng. Ký thật cần quyền CENM và USB Token/phần mềm ký hợp lệ.</p>
     <h3>5. Dữ liệu và sao lưu</h3>
+    <p>Nếu có cấu hình kho chung cạnh EXE, nhiều máy kết nối cùng máy dữ liệu trong LAN qua HTTPS.
+    PDF, tài khoản và lịch sử được lưu tại máy giữ kho. Khi mất mạng, app báo chưa lưu lên kho chung;
+    không tự chuyển sang kho riêng. Nhấn <b>Làm mới danh sách</b> để đọc thay đổi từ máy khác.</p>
     <p>Tài liệu, tài khoản và lịch sử tiếp tục nằm trong kho dữ liệu cũ trên máy.
     Quản trị có thể xem vị trí kho ở mục <b>Dung lượng</b>. Sao lưu toàn bộ kho trước khi chuyển máy.</p>
     """)

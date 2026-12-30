@@ -75,9 +75,9 @@ SCHEMA_3 = (
 )
 
 
-def open_database(data_root: Path):
+def open_database(data_root: Path, *, factory=sqlite3.Connection):
     path = data_root / "office.sqlite3"
-    connection = sqlite3.connect(path, timeout=15)
+    connection = sqlite3.connect(path, timeout=15, factory=factory)
     connection.row_factory = sqlite3.Row
     try:
         connection.execute("PRAGMA foreign_keys=ON")

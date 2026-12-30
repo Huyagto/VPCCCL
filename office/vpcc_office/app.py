@@ -1,5 +1,6 @@
 import sys
 import os
+import json
 from pathlib import Path
 from PySide6.QtCore import Qt, QLockFile
 from PySide6.QtGui import QIcon
@@ -37,7 +38,14 @@ def main():
         return 0
     office = None
     try:
-        office = Office(data)
+        connection = ROOT / "office-connection.json"
+        if connection.is_file():
+            from .services.shared import SharedOffice
+            settings = json.loads(connection.read_text(encoding="utf-8-sig"))
+            settings["folder"] = str(connection.parent)
+            office = SharedOffice(data, settings)
+        else:
+            office = Office(data)
         start_daily_cleanup(ROOT, data)
         while True:
             login = Login(office)
@@ -56,7 +64,14 @@ def main():
         QMessageBox.critical(None, APP_NAME, f"Không thể mở hoặc tiếp tục ứng dụng:\n{exc}")
         return 1
     finally:
-        if office:
-            office.close()
-        lock.unlock()
+        try:
+            if office:
+                try:
+                    office.close()
+                except (ConnectionError, PermissionError, ValueError):
+                    # A failed LAN logout must not mask the operation error or retain the local app lock.
+                    # Server-side CENM reservations remain intact; no automatic unlock on network loss.
+                    pass
+        finally:
+            lock.unlock()
     return 0

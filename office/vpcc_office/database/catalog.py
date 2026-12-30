@@ -39,7 +39,8 @@ class Catalog:
         relative = self.relative(path)
         metadata = self.metadata(path)
         with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
+            if not self.db.in_transaction:
+                self.db.execute("BEGIN IMMEDIATE")
             existing = self.db.execute("SELECT * FROM documents WHERE relative_path=?", (relative,)).fetchone()
             if existing:
                 self.db.execute("""UPDATE documents SET sha256=?,size_bytes=?,mtime_ns=?,page_count=?,state=?,

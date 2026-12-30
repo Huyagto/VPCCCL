@@ -53,9 +53,12 @@ class CenmModules:
         raise FileNotFoundError("Chưa có mô-đun Scan/Ký số nội bộ. Hãy chạy bản VPCC Office đầy đủ.")
 
     def data_paths(self):
+        if getattr(self, "shared_root", None):
+            base = Path(self.shared_root).resolve()
+            return base / "CENMScan-backup", base / "CENMAudit", base / "CENMScan-backup/history"
         project = self.project.parent if self.project.name.casefold() == "dist" else self.project
         # Keep existing roots in place. A fresh portable installation uses Office's data directory.
-        base = project if any((project / name).is_dir() for name in ("CENMAudit", "CENMScan-backup")) else self.data / "cenm"
+        base = getattr(self, "shared_root", None) or (project if any((project / name).is_dir() for name in ("CENMAudit", "CENMScan-backup")) else self.data / "cenm")
         scan = Path(os.environ.get("CENM_DATA_DIR") or base / "CENMScan-backup").resolve()
         audit = Path(os.environ.get("CENM_AUDIT_DATA_DIR") or base / "CENMAudit").resolve()
         history = Path(os.environ.get("CENM_HISTORY_DIR") or scan / "history").resolve()

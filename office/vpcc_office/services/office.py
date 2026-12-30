@@ -11,17 +11,18 @@ from .cenm import CenmService
 
 
 class Office(AccountService, DocumentService, CenmService):
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, *, connection_factory=None, reconcile=True):
         self.root = Path(root).resolve()
         self.documents, self.trash = self.root/"documents", self.root/"trash"
         self.documents.mkdir(parents=True, exist_ok=True)
         self.trash.mkdir(exist_ok=True)
         self.current_id = None
         self.cenm_session = None
-        self.db = open_database(self.root)
+        self.db = open_database(self.root, **({"factory": connection_factory} if connection_factory else {}))
         self.catalog = Catalog(self.db, self.root, lambda: self.current_id)
         try:
-            self.catalog.reconcile()
+            if reconcile:
+                self.catalog.reconcile()
         except Exception:
             self.db.close()
             raise

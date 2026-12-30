@@ -1,7 +1,7 @@
-VPCC OFFICE 1.1.0 — HƯỚNG DẪN SỬ DỤNG
+VPCC OFFICE 1.2.0 — HƯỚNG DẪN SỬ DỤNG
 
 KHỞI CHẠY
-Mở VPCCOffice-v1.1.0.exe trên Windows 64-bit. Không cần cài Python.
+Mở VPCCOffice-v1.2.0.exe trên Windows 64-bit. Không cần cài Python.
 Giải nén gói tải về vào thư mục có quyền ghi trước khi sử dụng.
 
 ĐĂNG NHẬP
@@ -36,6 +36,19 @@ Cần Windows PowerShell 5.1, .NET Framework 4.8, Chrome và USB Token/phần m�
 Gói Office không chứa tài khoản, PIN, PDF hay lịch sử cá nhân.
 
 DỮ LIỆU VÀ SAO LƯU
+KHO CHUNG NHIỀU MÁY: khi cạnh EXE có office-connection.json, Office đăng nhập qua HTTPS
+vào dịch vụ nội bộ. Tài khoản, PDF, phiên bản, thùng rác, tùy chọn và lịch sử nằm tại máy giữ kho.
+Database thật là VPCCOffice-data/office.sqlite3 cạnh EXE trên máy giữ dữ liệu;
+PDF nằm trong VPCCOffice-data/documents. Các máy khách không mở trực tiếp database qua SMB.
+Không tự đổi sang kho riêng khi mất mạng. Bản nháp chưa lưu được giữ trong phiên hiện tại.
+Mở lại app hoặc Làm mới danh sách để đọc thay đổi từ máy khác. Bấm Lưu mới công bố phiên bản.
+Chỉ một phiên CENM hoạt động trong văn phòng mỗi lúc để tránh tranh phiên/journal ký.
+Lịch sử/tiến độ ký chung nằm trong VPCCOffice-cenm; máy khác cần truy cập cùng UNC/ổ mạng.
+Không chép riêng EXE/config để tạo một thư mục nhật ký ký mới trên từng máy.
+PIN và đăng nhập CENM được nhập tại máy có Token; không đưa PIN vào database dùng chung.
+Máy giữ kho phải bật, chạy dịch vụ và cho phép cổng HTTPS trong LAN. Xem LAN-SETUP.md trong gói.
+
+CHẾ ĐỘ CŨ KHI CHƯA CẤU HÌNH KHO CHUNG:
 Tiếp tục dùng %LOCALAPPDATA%\VPCCOffice-Python-Demo để giữ tài khoản, PDF và lịch sử cũ.
 Sao lưu toàn bộ thư mục khi chuyển máy. Không xóa kho dữ liệu khi cập nhật EXE.
 Quản trị xem dung lượng và quản lý tài khoản trong ứng dụng.

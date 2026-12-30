@@ -35,3 +35,8 @@ login.xml
 /office/legacy/dotnet/lib/
 Thumbs.db
 Desktop.ini
+VPCCOffice-data/
+VPCCOffice-cenm/
+.office-prepare-*/
+office-connection.json
+office-connection.tmp

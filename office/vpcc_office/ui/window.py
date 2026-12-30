@@ -43,6 +43,7 @@ class Window(QMainWindow):
         self.setCentralWidget(self.workspaces)
         self.workspaces.addTab(body, "Tài liệu & PDF")
         self.office.cenm_modules = CenmModules(self.office.root, ROOT)
+        self.office.cenm_modules.shared_root = getattr(self.office, "cenm_shared_root", None)
         self._pending_cenm = None
         self._closing_cenm = False
         self.cenm_panels = {}
@@ -315,7 +316,7 @@ class Window(QMainWindow):
             version = info["version"] if info else 1
             if self.search.text().casefold() not in name.casefold() and not (self.draft and self.draft.dirty and path == self.draft.source):
                 continue
-            size = path.stat().st_size
+            size = info["size_bytes"] if info else path.stat().st_size
             size_text = f"{size:,} B" if size < 1024 else f"{size / 1024:,.0f} KB"
             item = QListWidgetItem(f"{name}\nBản {version} · {size_text}")
             item.setToolTip(str(path))
@@ -328,7 +329,8 @@ class Window(QMainWindow):
         self.files.blockSignals(False)
         self.preview(chosen)
         self.count_label.setText(f"TÀI LIỆU  ·  {self.files.count()}")
-        self.statusBar().showMessage(f"{self.files.count()} tài liệu • {self.office.root}")
+        storage = f"Kho chung: {self.office.url}" if getattr(self.office, "shared", False) else str(self.office.root)
+        self.statusBar().showMessage(f"{self.files.count()} tài liệu • {storage}")
 
     def preview(self, item, previous=None):
         path = Path(item.data(Qt.ItemDataRole.UserRole)) if item else None
@@ -669,6 +671,8 @@ class Window(QMainWindow):
         manager = self.office.cenm_modules
         active = manager.active
         state = manager.state()
+        if getattr(self.office, "shared", False) and self.office._module_started and not active:
+            self.safe(self.office.module_idle)
         if active and manager.closing and state.get("ready") and not state["busy"] and not manager.command_path.exists():
             # A new action may have started between the last idle report and Close.
             # The native host rejects that Close; retry only after it is idle again.
