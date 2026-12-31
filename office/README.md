@@ -1,6 +1,6 @@
 ﻿# Mã nguồn VPCC Office
 
-VPCC Office 1.3.0 là ứng dụng Windows quản lý tài liệu, chỉnh sửa PDF trên bản nháp, in, tra cứu CENM, scan/upload và ký số theo ngày/khoảng ngày trong cùng cửa sổ. Có chế độ nhiều máy qua dịch vụ dữ liệu LAN. Bản phát hành chạy độc lập với Python. Xem [hướng dẫn sử dụng](USER-GUIDE.txt) và [cấu hình LAN](LAN-SETUP.md).
+VPCC Office 1.3.1 là ứng dụng Windows quản lý tài liệu, chỉnh sửa PDF trên bản nháp, in, tra cứu CENM, scan/upload và ký số theo ngày/khoảng ngày trong cùng cửa sổ. Có chế độ nhiều máy qua dịch vụ dữ liệu LAN. Bản phát hành chạy độc lập với Python. Xem [hướng dẫn sử dụng](USER-GUIDE.txt) và [cấu hình LAN](LAN-SETUP.md).
 
 Chạy mã nguồn từ thư mục gốc:
 

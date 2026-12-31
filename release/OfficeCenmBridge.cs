@@ -25,6 +25,23 @@ public static class OfficeCenmBridge
         return (Form)Activator.CreateInstance(typeof(AuditLauncher), true);
     }
 
+    public static void UseOfficeIdentity(Form form, string account, string secret)
+    {
+        ((AuditLauncher)form).UseOfficeIdentity(account, secret);
+    }
+
+    public static void UseScanIdentity(TextBox accountBox, TextBox passwordBox, CheckBox remember, string account, string secret)
+    {
+        if (String.IsNullOrWhiteSpace(account) || String.IsNullOrEmpty(secret)) throw new ArgumentException("Missing Office login.");
+        remember.Checked = false;
+        accountBox.Text = account;
+        passwordBox.Text = secret;
+        Control login = accountBox.Parent;
+        var layout = login.Parent as TableLayoutPanel;
+        login.Visible = false;
+        if (layout != null) layout.RowStyles[layout.GetRow(login)] = new RowStyle(SizeType.Absolute, 0);
+    }
+
     public static bool AuditBusy(Form form)
     {
         foreach (string name in new [] { "running", "historyRetryBusy" })

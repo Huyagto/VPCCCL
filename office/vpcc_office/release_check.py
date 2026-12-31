@@ -15,6 +15,9 @@ def check_embedded_modules(app, window, root):
     kernel.GetParent.argtypes = [ctypes.c_void_p]
     kernel.GetParent.restype = ctypes.c_void_p
     manager = window.office.cenm_modules
+    from .services.cenm_identity import CenmIdentity
+    # Isolated UI fixture; no real server credentials or CENM requests.
+    window.office.cenm_identity = CenmIdentity('release-check','temporary-test-only')
 
     def wait_until(predicate):
         end = time.monotonic() + 30

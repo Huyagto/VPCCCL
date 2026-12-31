@@ -44,6 +44,8 @@ class AccountService:
             raise ValueError("Tên tài khoản đã tồn tại.") from exc
 
     def login(self, name, password):
+        from .cenm_identity import clear_identity
+        clear_identity(self)
         self.current_id = None
         row = self.db.execute("SELECT * FROM users WHERE name=? AND disabled=0", (name.strip(),)).fetchone()
         salt = row["salt"] if row else bytes(24)

@@ -32,6 +32,9 @@ def run():
         office = Office(data / "office")
         office.add_user("native-review", "temporary-only", "Quản trị")
         office.login("native-review", "temporary-only")
+        from vpcc_office.services.cenm_identity import CenmIdentity
+        # Offline UI fixture: never logs in, uploads or signs on CENM.
+        office.cenm_identity = CenmIdentity('native-review','temporary-only')
         window = Window(office)
         window.show()
         manager = office.cenm_modules

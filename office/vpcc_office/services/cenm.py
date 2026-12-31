@@ -31,6 +31,8 @@ class CenmService:
         if self.cenm_session and self.cenm_session is not session:
             self.cenm_session.close()
         self.cenm_session = session
+        from .cenm_identity import remember_identity
+        remember_identity(self, session, password)
 
     def cache_cenm_day(self, selected_date, rows):
         self.require()
@@ -113,6 +115,7 @@ class CenmService:
             raise ValueError("Hãy mở Scan/Ký số trong thẻ VPCC Office.")
         if not getattr(self, "cenm_modules", None):
             self.cenm_modules = CenmModules(self.root, root)
+        self.cenm_modules.identity = getattr(self, "cenm_identity", None)
         if self.cenm_session:
             self.cenm_session.close()
             self.cenm_session = None

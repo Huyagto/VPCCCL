@@ -72,12 +72,16 @@ class Office(AccountService, DocumentService, CenmService):
         return [self.root/row[0] for row in rows if (self.root/row[0]).is_file()]
 
     def close(self):
+        from .cenm_identity import clear_identity
+        clear_identity(self)
         if self.cenm_session:
             self.cenm_session.close()
             self.cenm_session = None
         self.db.close()
 
     def logout(self):
+        from .cenm_identity import clear_identity
+        clear_identity(self)
         if self.cenm_session:
             self.cenm_session.close()
             self.cenm_session = None

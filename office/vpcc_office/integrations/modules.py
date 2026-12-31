@@ -87,8 +87,14 @@ class CenmModules:
         shell = Path(os.environ.get("WINDIR", "C:/Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         self.last_error = ""
         self.process = subprocess.Popen([str(shell), "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(modules / "CenmHost.ps1")],
-                                        cwd=modules, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        cwd=modules, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                         stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            identity = getattr(self, 'identity', None)
+            if identity:
+                identity.write_to(self.process.stdin)
+        finally:
+            self.process.stdin.close()
         self.mode, self.closing = mode, False
         return self.process
 

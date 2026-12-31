@@ -44,7 +44,7 @@ def main():
     modules = build_modules(work / "cenm", driver)
     import os
     check_env = {**os.environ, "VPCC_TEST_MODULE_PATH": str((modules / "OfficeCenm.dll").resolve())}
-    for check in ("cenm_release_resources.ps1", "audit_exact_day_ui.ps1"):
+    for check in ("cenm_release_resources.ps1", "audit_exact_day_ui.ps1", "office_identity_ui.ps1"):
         subprocess.run(["powershell.exe", "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "tests" / check)],
                        cwd=ROOT, env=check_env, check=True, timeout=90)
     arguments = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed",

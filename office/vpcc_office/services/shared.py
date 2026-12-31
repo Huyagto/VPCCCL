@@ -92,6 +92,8 @@ class SharedOffice:
     def has_users(self): return True
 
     def login(self, name, password):
+        from .cenm_identity import clear_identity
+        clear_identity(self)
         if self.token: self.logout()
         try: result = self.request("/v1/login", {"name": name, "password": password, "machine": socket.gethostname()})
         except PermissionError: return False
@@ -154,6 +156,8 @@ class SharedOffice:
         self.require()
         if not session.authenticated or session.username.casefold() != self._user["name"].casefold(): raise PermissionError("Cần xác thực đúng tài khoản CENM.")
         self.cenm_session = session
+        from .cenm_identity import remember_identity
+        remember_identity(self, session, password)
     def cache_cenm_day(self, selected_date, rows): return self.call("cache_day", day=str(selected_date), rows=rows)
     def cached_cenm_day(self, selected_date, query=""):
         result = self.call("cached_day", day=str(selected_date), query=query); return result["rows"], result["stamp"]
@@ -176,6 +180,7 @@ class SharedOffice:
         self.require(*ROLES[:2]); self.acquire_cenm()
         try:
             if self.cenm_session: self.cenm_session.close(); self.cenm_session = None
+            self.cenm_modules.identity = getattr(self, 'cenm_identity', None)
             process = self.cenm_modules.launch("scan" if prefix == "CENMScan-v" else "audit", parent_handle)
             self._module_started = True; return process
         except Exception:
@@ -184,6 +189,8 @@ class SharedOffice:
         if self._module_started and not self.cenm_modules.active:
             self._module_started = False; self.release_cenm()
     def logout(self):
+        from .cenm_identity import clear_identity
+        clear_identity(self)
         if self.cenm_session: self.cenm_session.close(); self.cenm_session = None
         self.release_cenm()
         if self.token:

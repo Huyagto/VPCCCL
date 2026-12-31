@@ -41,6 +41,8 @@ class ModuleTests(unittest.TestCase):
     def test_start_has_no_secret_arguments_and_no_inherited_queue(self):
         modules = self.root / "modules"
         modules.mkdir()
+        from vpcc_office.services.cenm_identity import CenmIdentity
+        self.manager.identity = CenmIdentity('fixture-account','private-login-secret')
         with patch.object(self.manager, "module_directory", return_value=modules), \
              patch("vpcc_office.integrations.cenm.active_legacy_tools", return_value=[]), \
              patch("vpcc_office.integrations.modules.subprocess.Popen") as popen, \
@@ -48,6 +50,10 @@ class ModuleTests(unittest.TestCase):
             self.manager.launch("audit", 123)
         args, options = popen.call_args
         self.assertNotIn("private-pin", str(args))
+        self.assertNotIn('private-login-secret',str(args))
+        self.assertNotIn('private-login-secret',str(options['env']))
+        popen.return_value.stdin.write.assert_called_once()
+        popen.return_value.stdin.close.assert_called_once()
         self.assertNotIn("CENM_TOKEN_PIN", options["env"])
         self.assertNotIn("CENM_QUEUE_PATH", options["env"])
         self.assertNotIn(".exe", args[0][-1])

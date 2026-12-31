@@ -33,8 +33,10 @@
             $files=@(Get-CenmScanFiles -Folder $row.Tag.Path)
             $null=Get-CenmFileIndex -Files $files
             $credential=New-Object Management.Automation.PSCredential($user.Text.Trim(),(ConvertTo-SecureString $pass.Text -AsPlainText -Force))
-            if($remember.Checked){$credential|Export-Clixml -LiteralPath $savedPath}
-            elseif(Test-Path -LiteralPath $savedPath){Remove-Item -LiteralPath $savedPath -Force}
+            if(-not $state.OfficeIdentity){
+                if($remember.Checked){$credential|Export-Clixml -LiteralPath $savedPath}
+                elseif(Test-Path -LiteralPath $savedPath){Remove-Item -LiteralPath $savedPath -Force}
+            }
             $runPath=Join-Path $root ('queue-'+[guid]::NewGuid().ToString('N'))
             $null=New-Item -ItemType Directory -Path $runPath
             @($row.Tag)|Export-Clixml -LiteralPath (Join-Path $runPath 'queue.xml')

@@ -53,3 +53,9 @@ Chuẩn bị dữ liệu thử giữ nguyên tài khoản, hash PDF và nguồn;
 MSI WiX có lựa chọn thư mục cài, EXE cố định tên trong thư mục cài, shortcut và shortcut mở lại thiết lập. Database/PDF không thuộc thành phần MSI, nên gỡ app không gỡ dữ liệu. Đã kiểm tra administrative extraction bằng msiexec (exit 0), hash EXE giải nén và tự kiểm tra PDF/SQLite/HTTPS của EXE đó (exit 0). Chưa coi administrative extraction là kiểm chứng đầy đủ cài/gỡ trên máy khác.
 
 Người dùng đã chọn lại ổ Z. Bản app và snapshot dữ liệu được chuẩn bị tại Z:\VPCCOffice; cần chạy kích hoạt trên PC-SCAN để database mở trên ổ cục bộ máy giữ share. Không có quyền quản trị từ xa/WinRM nên chưa tự khởi chạy dịch vụ ở PC-SCAN; không tuyên bố đồng bộ live đã hoạt động chỉ từ bản sao trên SMB. Dữ liệu gốc và nhật ký ký được giữ nguyên.
+
+## Dùng lại tài khoản CENM ngoài app — 1.3.1
+
+Sau xác thực CENM bên ngoài, Scan/Upload và Audit nhận đúng tài khoản qua anonymous stdin pipe rồi ẩn toàn bộ khung tài khoản/mật khẩu bên trong. Thông tin dùng lại chỉ ở phiên Office, không nằm trong CLI, environment hoặc database; đổi tài khoản/đăng xuất/đóng app xóa bản giữ trong phiên theo best effort của runtime. Đăng nhập Office ngoại tuyến không được coi là đã xác thực CENM. PIN Token vẫn là bước riêng.
+
+60 kiểm thử Office đạt; `tests/office_identity_ui.ps1` kiểm tra trực tiếp giao diện WinForms: giá trị tài khoản được truyền đúng, khung đăng nhập bị ẩn và không hiện lại sau đổi layout, Audit không ghi credentials dùng lại. Scan giữ nguyên credential cũ trên đĩa và không ghi/đổi nó trong chế độ Office identity. Hai mô-đun cũng được kiểm tra nhúng thực tế qua host STA với tài khoản fixture và đóng bình thường; không đăng nhập CENM, upload hoặc ký hồ sơ thật. Ảnh ở tests/results/office-integrated-modules.

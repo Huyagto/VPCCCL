@@ -160,7 +160,9 @@ class SharedTests(unittest.TestCase):
         journal.parent.mkdir(parents=True); journal.write_text('{"fixture":"uncertain"}')
         credential = legacy / "CENMAudit/credentials.xml"
         credential.write_text("fixture: must not copy credentials")
-        target, config = prepare(folder, source, host="127.0.0.1", legacy_root=legacy)
+        # Disposable file-copy fixture only: no browser or actual CENM session is opened.
+        with patch('vpcc_office.integrations.cenm.active_legacy_tools',return_value=[]):
+            target, config = prepare(folder, source, host="127.0.0.1", legacy_root=legacy)
         with closing(Office(target)) as office:
             self.assertTrue(office.login("migration", "fixture-password"))
             self.assertEqual(hashlib.sha256(office.files()[0].read_bytes()).hexdigest(), digest)

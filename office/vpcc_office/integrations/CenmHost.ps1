@@ -13,8 +13,16 @@ try {
     $parentPid = [int]$env:VPCC_CENM_OWNER
     $status = $env:VPCC_CENM_STATUS
     $command = $env:VPCC_CENM_COMMAND
+    # Anonymous stdin pipe only: no password in CLI, environment, status or a disk file.
+    $identityLine = [Console]::ReadLine()
+    $script:officeIdentity = if ($identityLine) { $identityLine | ConvertFrom-Json } else { $null }
+    $identityLine = $null
     if ($module -eq 'audit') {
         $script:officeForm = [OfficeCenmBridge]::CreateAudit()
+        if ($script:officeIdentity) {
+            [OfficeCenmBridge]::UseOfficeIdentity($script:officeForm, $script:officeIdentity.username, $script:officeIdentity.password)
+            $script:officeIdentity = $null
+        }
         [OfficeCenmBridge]::Attach($script:officeForm, $parentHandle, $parentPid, $status, $command,
             [Func[bool]]{ [OfficeCenmBridge]::AuditBusy($script:officeForm) })
         [Windows.Forms.Application]::Run($script:officeForm)
@@ -28,6 +36,12 @@ try {
         Show-CenmClient -OnReady {
             param($client)
             $script:officeClient = $client
+            if ($script:officeIdentity) {
+                $client.State.OfficeIdentity = $true
+                [OfficeCenmBridge]::UseScanIdentity($client.User, $client.Password, $client.Remember, $script:officeIdentity.username, $script:officeIdentity.password)
+                & $client.Refresh
+                $script:officeIdentity = $null
+            }
             [OfficeCenmBridge]::Attach($client.Form, $parentHandle, $parentPid, $status, $command,
                 [Func[bool]]{ $script:officeClient.State.Runs.Count -gt 0 })
         }

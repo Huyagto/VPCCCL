@@ -1,10 +1,10 @@
 ﻿# VPCC Office
 
-**Phiên bản 1.3.0** cho Windows 64-bit: EXE portable và MSI cho chọn thư mục cài. Chọn nơi lưu dữ liệu khi mở app: cạnh app, thư mục tùy chọn hoặc kho chung LAN. Quản lý PDF, scan/upload, ký theo ngày/khoảng ngày và lịch sử theo tài khoản/máy sử dụng.
+**Phiên bản 1.3.1** cho Windows 64-bit: EXE portable và MSI cho chọn thư mục cài. Chọn nơi lưu dữ liệu khi mở app: cạnh app, thư mục tùy chọn hoặc kho chung LAN. Quản lý PDF, scan/upload, ký theo ngày/khoảng ngày và lịch sử theo tài khoản/máy sử dụng.
 
 ## Tải và sử dụng
 
-Tải EXE, ZIP hoặc MSI trong **Releases**. Mở `VPCCOffice-v1.3.0.exe` hoặc cài MSI; không cần Python. Lần mở đầu chọn nơi lưu; đổi lại ở **Trợ giúp → Nơi lưu dữ liệu**. [Hướng dẫn](office/USER-GUIDE.txt) và [cấu hình LAN](office/LAN-SETUP.md) mô tả kho chung nhiều máy. Không đặt SQLite để các máy cùng mở trực tiếp qua SMB.
+Tải EXE, ZIP hoặc MSI trong **Releases**. Mở `VPCCOffice-v1.3.1.exe` hoặc cài MSI; không cần Python. Lần mở đầu chọn nơi lưu; đổi lại ở **Trợ giúp → Nơi lưu dữ liệu**. [Hướng dẫn](office/USER-GUIDE.txt) và [cấu hình LAN](office/LAN-SETUP.md) mô tả kho chung nhiều máy. Không đặt SQLite để các máy cùng mở trực tiếp qua SMB.
 
 Ứng dụng tiếp tục sử dụng kho dữ liệu cũ trên máy, không chứa tài khoản, PIN, PDF hoặc lịch sử CENM cá nhân trong bản phát hành. Gói Office không bao gồm các EXE Scan/Audit riêng.
 

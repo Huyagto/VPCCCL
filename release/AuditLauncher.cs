@@ -30,6 +30,21 @@ internal sealed partial class AuditLauncher : Form
     private readonly NumericUpDown sessionCount = new NumericUpDown { Minimum = 1, Maximum = 12, Value = 12, Width = 48, AccessibleName = "Số phần ký" };
     private readonly TextBox reportPath = new TextBox();
     private readonly TextBox username = new TextBox { Dock = DockStyle.Fill, AccessibleName = "Tài khoản CENM" };
+    private bool officeIdentity;
+
+    internal void UseOfficeIdentity(string account, string secret)
+    {
+        if (String.IsNullOrWhiteSpace(account) || String.IsNullOrEmpty(secret)) throw new ArgumentException("Missing Office login.");
+        officeIdentity = true;
+        username.Text = account;
+        password.Text = secret;
+        remember.Checked = true;
+        loginCard.Visible = false;
+        var parent = loginCard.Parent as TableLayoutPanel;
+        if (parent != null) parent.RowStyles[parent.GetRow(loginCard)] = new RowStyle(SizeType.Absolute, 0);
+        ActiveControl = fromDate;
+        FormClosed += delegate { password.Clear(); username.Clear(); };
+    }
     private readonly TextBox password = new TextBox { Dock = DockStyle.Fill, AccessibleName = "Mật khẩu CENM", UseSystemPasswordChar = true };
     private readonly CheckBox remember = new CheckBox { Text = "Ghi nhớ đăng nhập", AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly RadioButton sign = new RadioButton { Text = "Ký Token (TC) · Bỏ qua tệp đã ký", Checked = true, AutoSize = true };
@@ -322,6 +337,7 @@ internal sealed partial class AuditLauncher : Form
     {
         bool compact = running && showMonths;
         headerPanel.Visible = loginCard.Visible = scopeCard.Visible = !compact;
+        if (officeIdentity) loginCard.Visible = false;
         Control pinActionsParent = compact ? runActions : pinActions;
         if (fillPin.Parent != pinActionsParent) pinActionsParent.Controls.Add(fillPin);
         sessionsPanel.Visible = showMonths;
@@ -386,6 +402,7 @@ internal sealed partial class AuditLauncher : Form
 
     private void SaveCredentials(string account, string secret)
     {
+        if (officeIdentity) return;
         if (!remember.Checked) { File.Delete(CredentialFile); return; }
         SaveProtectedText(CredentialFile, account + "\n" + secret);
     }
